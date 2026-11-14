@@ -141,3 +141,99 @@ def test_load_example_missing_file_returns_404(client, monkeypatch, tmp_path):
     res = client.post("/api/v2/examples", json={"filename": "non_existent_scan.mhd"})
     assert res.status_code == 404
     assert "not found" in res.json()["detail"].lower()
+
+
+# ==============================================================================
+# Security & Deployment Safeguards (Task 1 & Task 5)
+# ==============================================================================
+
+def test_api_access_token_enforcement(client, monkeypatch):
+    """
+    When API_ACCESS_TOKEN is configured:
+    - Protected endpoints require X-API-Key with constant-time matching.
+    - Missing or incorrect key yields HTTP 401.
+    - Health and documentation endpoints remain strictly exempt.
+    """
+    test_secret = "secret-token-deploy-check-8899"
+    monkeypatch.setenv("API_ACCESS_TOKEN", test_secret)
+
+    # 1. Protected endpoint without token -> 401
+    res_no_token = client.get("/api/v2/cases")
+    assert res_no_token.status_code == 401
+    assert "invalid or missing api key" in res_no_token.json()["detail"].lower()
+
+    # 2. Protected endpoint with invalid token -> 401
+    res_bad_token = client.get("/api/v2/cases", headers={"X-API-Key": "incorrect-token-value"})
+    assert res_bad_token.status_code == 401
+
+    # 3. Protected endpoint with valid token via X-API-Key -> 200
+    res_valid_key = client.get("/api/v2/cases", headers={"X-API-Key": test_secret})
+    assert res_valid_key.status_code == 200
+
+    # 4. Protected endpoint with valid token via Authorization: Bearer -> 200
+    res_bearer = client.get("/api/v2/cases", headers={"Authorization": f"Bearer {test_secret}"})
+    assert res_bearer.status_code == 200
+
+    # 5. Exempt endpoints: /health, /health/ready, /health/live, /api/v2/health without token -> 200
+    assert client.get("/health").status_code == 200
+    assert client.get("/health/ready").status_code == 200
+    assert client.get("/health/live").status_code == 200
+    assert client.get("/api/v2/health").status_code == 200
+
+    # 6. Exempt endpoints: /docs and /openapi.json without token
+    assert client.get("/docs").status_code == 200
+    assert client.get("/openapi.json").status_code == 200
+
+    # 7. Exempt preflight OPTIONS request
+    opt_res = client.options("/api/v2/cases", headers={
+        "Origin": "https://my-app.vercel.app",
+        "Access-Control-Request-Method": "GET"
+    })
+    assert opt_res.status_code in (200, 204)
+
+
+def test_api_access_token_disabled_by_default(client, monkeypatch):
+    """When API_ACCESS_TOKEN is unset or empty, authentication is disabled."""
+    monkeypatch.delenv("API_ACCESS_TOKEN", raising=False)
+    res = client.get("/api/v2/cases")
+    assert res.status_code == 200
+
+
+def test_cors_middleware_origin_validation():
+    """
+    Verifies CORS filtering:
+    - Allowed origins receive Access-Control-Allow-Origin header.
+    - Disallowed origins do NOT receive Access-Control-Allow-Origin.
+    """
+    from fastapi import FastAPI
+    from fastapi.middleware.cors import CORSMiddleware
+    from fastapi.testclient import TestClient
+
+    # Construct test app with specific CORS origins and regex
+    test_app = FastAPI()
+    test_app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["https://allowed-frontend.vercel.app"],
+        allow_origin_regex=r"^https://.*\.trycloudflare\.com$",
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @test_app.get("/test")
+    def ping():
+        return {"status": "ok"}
+
+    tc = TestClient(test_app)
+
+    # Allowed exact origin
+    res_allowed = tc.get("/test", headers={"Origin": "https://allowed-frontend.vercel.app"})
+    assert res_allowed.headers.get("access-control-allow-origin") == "https://allowed-frontend.vercel.app"
+
+    # Allowed regex origin (trycloudflare)
+    res_tunnel = tc.get("/test", headers={"Origin": "https://random-subdomain.trycloudflare.com"})
+    assert res_tunnel.headers.get("access-control-allow-origin") == "https://random-subdomain.trycloudflare.com"
+
+    # Disallowed origin
+    res_disallowed = tc.get("/test", headers={"Origin": "https://malicious-site.example.com"})
+    assert "access-control-allow-origin" not in res_disallowed.headers

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { BrainCircuit, Play, CheckCircle2, AlertTriangle, Layers, Clock, Cpu, HardDrive, ShieldCheck, ArrowRight, Loader2, Info } from 'lucide-react';
-import { API_BASE } from '../services/api';
+import { API_BASE, getApiBase, getApiHeaders } from '../services/api';
 import { Panel } from '../components/ui/Panel';
 import { Badge } from '../components/ui/Badge';
 
@@ -83,9 +83,11 @@ export const AIAnalysisPanel: React.FC<AIAnalysisPanelProps> = ({ studyId = '' }
     setExecutionResult(null);
 
     try {
-      const res = await fetch(`${API_BASE}/jobs`, {
+      const base = getApiBase();
+      const headers = getApiHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch(`${base}/jobs`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ study_id: studyId, mode: inferenceMode }),
       });
 
@@ -94,32 +96,74 @@ export const AIAnalysisPanel: React.FC<AIAnalysisPanelProps> = ({ studyId = '' }
       const jId = data.job_id;
       setJobId(jId);
 
-      // Connect to SSE stream
-      const evtSource = new EventSource(`${API_BASE}/jobs/${encodeURIComponent(jId)}/stream`);
-      evtSource.onmessage = (event) => {
-        try {
-          const update = JSON.parse(event.data);
-          setProgress(update.progress || 0);
-          setCurrentStage(update.current_stage || update.status || 'Running');
+      // Async-job polling as default (SSE only if it works through the tunnel)
+      let completed = false;
+      let pollInterval: any = null;
+      let evtSource: EventSource | null = null;
 
-          if (update.status === 'TRIAGE_COMPLETED' || update.status === 'FULL_COMPLETED') {
-            setExecutionResult(update.triage_report || update.report || update);
-            setRunning(false);
-            evtSource.close();
-          } else if (update.status === 'FAILED') {
-            setErrorMsg(update.error || 'Pipeline execution failed');
-            setRunning(false);
-            evtSource.close();
+      const stopTracking = () => {
+        completed = true;
+        if (pollInterval) clearInterval(pollInterval);
+        try { evtSource?.close(); } catch {}
+      };
+
+      const pollStatus = async () => {
+        if (completed) return;
+        try {
+          const pollRes = await fetch(`${base}/jobs/${encodeURIComponent(jId)}`, { headers: getApiHeaders() });
+          if (pollRes.ok) {
+            const jobData = await pollRes.json();
+            setProgress(jobData.progress || jobData.progress_percent || 0);
+            setCurrentStage(jobData.current_stage || jobData.status || 'Running');
+
+            if (jobData.status === 'TRIAGE_COMPLETED' || jobData.status === 'FULL_COMPLETED') {
+              stopTracking();
+              setExecutionResult(jobData.triage_report || jobData.report || jobData);
+              setRunning(false);
+            } else if (jobData.status === 'FAILED') {
+              stopTracking();
+              setErrorMsg(jobData.error || 'Pipeline execution failed');
+              setRunning(false);
+            }
           }
         } catch {
-          // Keep waiting
+          // Keep polling until completed or failed
         }
       };
 
-      evtSource.onerror = () => {
-        evtSource.close();
-        setRunning(false);
-      };
+      // Start polling immediately as default
+      pollInterval = setInterval(pollStatus, 500);
+
+      // Optionally attempt SSE stream in parallel (SSE only if supported by tunnel)
+      try {
+        evtSource = new EventSource(`${base}/jobs/${encodeURIComponent(jId)}/stream`);
+        evtSource.onmessage = (event) => {
+          if (completed) return;
+          try {
+            const update = JSON.parse(event.data);
+            setProgress(update.progress || 0);
+            setCurrentStage(update.current_stage || update.status || 'Running');
+
+            if (update.status === 'TRIAGE_COMPLETED' || update.status === 'FULL_COMPLETED') {
+              stopTracking();
+              setExecutionResult(update.triage_report || update.report || update);
+              setRunning(false);
+            } else if (update.status === 'FAILED') {
+              stopTracking();
+              setErrorMsg(update.error || 'Pipeline execution failed');
+              setRunning(false);
+            }
+          } catch {}
+        };
+
+        evtSource.onerror = () => {
+          // Tunnel or proxy buffered/closed SSE; quietly close SSE, polling continues seamlessly
+          try { evtSource?.close(); } catch {}
+          evtSource = null;
+        };
+      } catch {
+        // SSE blocked or unsupported; polling continues
+      }
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to trigger pipeline inference');
       setRunning(false);

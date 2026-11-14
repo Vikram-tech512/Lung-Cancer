@@ -24,6 +24,7 @@ import json
 import logging
 import math
 from datetime import datetime, timezone
+import secrets
 import numpy as np
 from pathlib import Path
 from typing import List, Dict, Any, Optional, Tuple
@@ -69,21 +70,61 @@ app = FastAPI(
     description="Full-stack research-grade thoracic CT AI platform with 3D DL, Transformers, Radiomics & XAI"
 )
 
-_cors_origins_env = os.getenv("CORS_ORIGINS", "*")
-_cors_origins: list[str] = (
-    [o.strip() for o in _cors_origins_env.split(",")]
-    if _cors_origins_env != "*"
-    else ["*"]
-)
+_cors_origins_env = os.getenv("CORS_ORIGINS", "").strip()
+_cors_origin_regex = os.getenv("CORS_ORIGIN_REGEX", "").strip() or None
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=_cors_origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+if _cors_origins_env == "*" or (not _cors_origins_env and not _cors_origin_regex):
+    _cors_origins = ["*"]
+elif _cors_origins_env:
+    _cors_origins = [o.strip() for o in _cors_origins_env.split(",") if o.strip()]
+else:
+    _cors_origins = []
+
+_cors_kwargs: Dict[str, Any] = {
+    "allow_credentials": True,
+    "allow_methods": ["*"],
+    "allow_headers": ["*"],
+}
+if _cors_origins:
+    _cors_kwargs["allow_origins"] = _cors_origins
+if _cors_origin_regex:
+    _cors_kwargs["allow_origin_regex"] = _cors_origin_regex
+
+app.add_middleware(CORSMiddleware, **_cors_kwargs)
 app.add_middleware(ObservabilityMiddleware)
+
+
+@app.middleware("http")
+async def api_access_token_middleware(request: Request, call_next):
+    token_expected = os.getenv("API_ACCESS_TOKEN", "").strip()
+    if not token_expected:
+        return await call_next(request)
+
+    # Exempt CORS preflight requests
+    if request.method == "OPTIONS":
+        return await call_next(request)
+
+    # Exempt health, metrics, and docs endpoints
+    path = request.url.path
+    exempt_prefixes = ("/health", "/docs", "/redoc", "/openapi.json")
+    if path in ("/api/v2/health",) or any(path.startswith(p) for p in exempt_prefixes):
+        return await call_next(request)
+
+    # Verify X-API-Key or Authorization Bearer header
+    provided_key = request.headers.get("x-api-key") or request.headers.get("X-API-Key")
+    if not provided_key:
+        auth_header = request.headers.get("authorization") or request.headers.get("Authorization")
+        if auth_header and auth_header.lower().startswith("bearer "):
+            provided_key = auth_header[7:].strip()
+
+    if not provided_key or not secrets.compare_digest(provided_key, token_expected):
+        return JSONResponse(
+            status_code=401,
+            content={"detail": "Invalid or missing API key (X-API-Key required)"},
+            headers={"WWW-Authenticate": "ApiKey"},
+        )
+
+    return await call_next(request)
 
 health_checker = HealthChecker()
 

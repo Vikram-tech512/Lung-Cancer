@@ -1,12 +1,22 @@
 version: '3.8'
 
 # ==============================================================================
-# Cloudflare Tunnel + FastAPI PyTorch Inference Backend
+# CLOUDFLARE BACKEND DEPLOYMENT
 # ==============================================================================
-# This setup runs the PyTorch backend inside a Docker container and connects it
-# securely to Cloudflare's Edge using Cloudflare Tunnel (cloudflared).
 #
-# No open router ports, no static public IP needed, automated Cloudflare SSL.
+# 1. NO-DOMAIN FREE ALTERNATIVE (Quickest, no domain/account required):
+#    Run the backend service on port 8000, then run natively:
+#        cloudflared tunnel --url http://localhost:8000
+#    Cloudflare generates an instant, free public HTTPS URL:
+#        https://<random-subdomain>.trycloudflare.com
+#    Enter this URL in the Vercel frontend (VITE_API_BASE_URL or in the UI header).
+#
+# 2. PRODUCTION CLOUDFLARE MANAGED TUNNEL (Custom Domain):
+#    Create a tunnel in Cloudflare Zero Trust -> Networks -> Tunnels.
+#    Assign public hostname to backend:8000, then run:
+#        $env:TUNNEL_TOKEN="<your_cloudflare_tunnel_token>"
+#        docker compose -f deploy/cloudflare-tunnel/docker-compose.tunnel.yml up -d
+#
 # ==============================================================================
 
 services:
@@ -21,10 +31,15 @@ services:
       - ENVIRONMENT=production
       - LOG_LEVEL=INFO
       - CHECKPOINT_DIR=/app/checkpoints_3d
+      - LUNA16_DATA_DIR=/app/data/LUNA16
       - DATABASE_URL=sqlite:///./lung_platform.db
+      - CORS_ORIGINS=${CORS_ORIGINS:-*}
+      - CORS_ORIGIN_REGEX=${CORS_ORIGIN_REGEX:-}
+      - API_ACCESS_TOKEN=${API_ACCESS_TOKEN:-}
     volumes:
       - ../../backend:/app/backend
-      - ../../checkpoints_3d:/app/checkpoints_3d
+      - ../../checkpoints_3d:/app/checkpoints_3d:ro
+      - ${LUNA16_DATA_DIR:-../../data/LUNA16}:/app/data/LUNA16:ro
       - ../../results:/app/results
     expose:
       - "8000"
@@ -35,7 +50,7 @@ services:
     restart: unless-stopped
     command: tunnel run
     environment:
-      # Obtain this token from Cloudflare Zero Trust Dashboard -> Networks -> Tunnels
-      - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN}
+      # Read TUNNEL_TOKEN strictly from the environment
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN:?TUNNEL_TOKEN must be set in environment}
     depends_on:
       - backend

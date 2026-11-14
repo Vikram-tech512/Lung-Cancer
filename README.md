@@ -261,10 +261,10 @@ Stage 3 uses an optimized, rule-based heuristic detector; no trained deep-learni
   - **4.0 FP/scan Target**: Closest actual is 1.60 FP/scan — 29.4% Sensitivity (5/17 nodules; 95% Wilson CI: [13.3%, 53.1%]; probability threshold: 0.9849).
   - **8.0 FP/scan Target**: **Unreachable** (maximum achievable false positive rate is 1.60 FP/scan with current candidate pool; closest operating point is actual 1.60 FP/scan).
 - **Latency & Compute Benchmarks (Measured on Real Full-Size CT Series, 197 Slices via `benchmark_continuous_reporting.json`)**:
-  - Fast Triage Pipeline Total: 2.22 s (cold, 2219.2 ms), 2.35 s (warm median, 2345.9 ms), 3.50 s (warm P95, 3496.0 ms) -- within the < 15.0s budget (100% SLA compliance).
-  - Full Pipeline Mode Total: 32.86 s (32860.8 ms).
-  - Peak Memory RSS: 840.1 MB (Budget: < 10,000 MB).
-  - Estimated Compute Cost: $0.000031 per fast triage scan ($0.048/CPU-hr basis).
+  - Fast Triage Pipeline Total: 3.19 s (cold, 3189.4 ms), 3.21 s (warm median, 3214.1 ms), 4.55 s (warm P95, 4549.2 ms) -- within the < 15.0s budget (100% SLA compliance).
+  - Full Pipeline Mode Total: 29.41 s (29413.2 ms).
+  - Peak Memory RSS: 842.1 MB (Budget: < 10,000 MB).
+  - Estimated Compute Cost: $0.000043 per fast triage scan ($0.048/CPU-hr basis).
   - Candidate Volume Distinction: Fast triage classifies the top-20 prioritized candidates (`top_k = 20`) to maintain real-time clinical responsiveness (< 15.0s budget), whereas standalone Stage 3 evaluation benchmarks recall across budgets of up to 400 candidates/scan to characterize the detector ceiling.
 
 ## Observability Endpoints
@@ -321,7 +321,7 @@ print(report.to_dict())
 To support clinical radiologist workflows on standard laptop CPUs (16 GB RAM) as well as GPU workstations, the pipeline features two operational inference modes managed by an asynchronous bounded job queue (`JobQueueManager`):
 
 1. **Fast Triage Mode (Default)**:
-   - Latency measured via results/benchmark_continuous_reporting.json: 1.23s warm median (1.33s cold, 1.73s warm P95) on CPU, within the 15.0s clinical budget (full mode: 2.34s). Single cost figure: $0.000016 per fast triage scan ($0.048/CPU-hr basis).
+   - Latency measured via results/benchmark_continuous_reporting.json: 3.21s warm median (3.19s cold, 4.55s warm P95) on CPU, within the 15.0s clinical budget (full mode: 29.41s). Single cost figure: $0.000043 per fast triage scan ($0.048/CPU-hr basis).
    - Candidate Volume: Evaluates top-20 candidate crops (`top_k = 20`) prioritized by morphological score from the heuristic detector pool (distinct from the standalone detector benchmark which evaluates up to 800 candidates/scan).
    - Stages executed: DICOM QA, Resampling & Lung Bounding-Box Cropping, Candidate Generation (reduced resolution), Fast 3D Backbone (ResNet3D-18 Half) on top-K candidate crops (32³), Calibrated Probabilities, and Draft Lung-RADS Classification.
    - Eliminates heavy bottlenecks: skips full-volume Swin3D/DenseNet, Radiomics extraction, and pre-computed XAI.
@@ -336,7 +336,7 @@ To support clinical radiologist workflows on standard laptop CPUs (16 GB RAM) as
    - Results are cached in-memory and rendered as an interactive, alpha-blended heatmap overlay on real CT slices.
 
 4. **Bounded Concurrency & Job Queue**:
-   - `JobQueueManager` runs a bounded worker pool (default: 1 active scan, max 2 concurrent) to guarantee memory RSS stays well below the 10 GB budget (measured peak RSS: 835.6 MB).
+   - `JobQueueManager` runs a bounded worker pool (default: 1 active scan, max 2 concurrent) to guarantee memory RSS stays well below the 10 GB budget (measured peak RSS: 842.1 MB).
    - `POST /api/v2/jobs` returns a job ticket with queue position immediately.
    - `GET /api/v2/jobs/{job_id}/stream` streams real-time Server-Sent Events (SSE) detailing stage progress (Stage 0 through 10).
 
@@ -349,7 +349,7 @@ Every study execution is instrumented via `ScanMeteringTracker` (`backend/monito
 - **CPU / GPU Utilization**: Total CPU seconds and device resource allocation.
 - **Peak Memory RSS**: Tracked before and after inference to ensure safety limits.
 - **Voxel & Crop Accounting**: Exact input volume voxels and candidate 3D patches processed.
-- **Cost Estimation**: Computed using configurable hourly rates (default: $0.048/CPU-hr; measured ~$0.000113 per fast triage scan).
+- **Cost Estimation**: Computed using configurable hourly rates (default: $0.048/CPU-hr; measured ~$0.000043 per fast triage scan).
 - **Truthful LLM Accounting**: If no external LLM is invoked for report generation, the system explicitly records `tokens_used: 0` and `"no LLM tokens used"` rather than placeholder metrics.
 - Exposed in the UI **Usage Drawer**, in `GET /api/v2/study/{study_id}/metering`, and integrated into Prometheus `/metrics`.
 
@@ -374,6 +374,47 @@ Every study execution is instrumented via `ScanMeteringTracker` (`backend/monito
 6. **Continuous Reporting Queue** — Asynchronous SSE job stream with bounded concurrency.
 7. **Centralized Observability** — Structured JSON logs -> Prometheus metrics -> Grafana dashboards
 8. **Statistical Evaluation & Audit Trail** — Bootstrap AUC CI, McNemar test, Fast DeLong paired AUC comparison, and clinician review logs.
+
+---
+
+## Cloud Deployment (Vercel Frontend + Cloudflare Backend)
+
+### Architecture
+- **Frontend**: React 18 + Vite SPA deployed on **Vercel** with strict Content Security Policy (`connect-src` allowing Cloudflare tunnels and custom API origins).
+- **Backend**: Containerized Python FastAPI with 3D PyTorch (99.6 MB ResNet3D weights, SimpleITK, 3D Convolutions) connected through **Cloudflare Tunnel** (`cloudflared`).
+
+### 1. Frontend on Vercel
+
+> [!TIP]
+> **Custom API Domain & Content Security Policy (CSP)**:
+> `frontend/vercel.json` configures strict security headers with `connect-src` allowing Cloudflare tunnel origins (`https://*.trycloudflare.com`, `https://*.cloudflare.com`, `https://*.workers.dev`) and localhost. When deploying your backend to a custom domain (e.g. `https://api.yourdomain.com`), add that custom domain to the `connect-src` directive in `frontend/vercel.json`:
+> ```json
+> "connect-src 'self' https://api.yourdomain.com https://*.trycloudflare.com https://*.cloudflare.com https://*.workers.dev http://localhost:* http://127.0.0.1:*;"
+> ```
+
+1. Import repository into [Vercel](https://vercel.com/new).
+2. Set Root Directory to `frontend`.
+3. Set Environment Variable `VITE_API_BASE_URL` pointing to your Cloudflare tunnel or backend URL (e.g. `https://api.yourdomain.com` or `https://<subdomain>.trycloudflare.com`).
+4. Alternatively, configure the endpoint directly in the web UI header: resolution order is `localStorage` > `VITE_API_BASE_URL` > relative `/api/v2` with live `Connected` / `Unreachable` health detection.
+
+### 2. Backend on Cloudflare
+Standard Cloudflare Workers run in V8 isolates with a 128 MB RAM limit and cannot execute native compiled PyTorch C++ binaries. Cloudflare provides two official deployment patterns:
+
+- **Option A: Free No-Domain Instant Tunnel (Recommended for Testing & Demos)**:
+  Run the backend on port 8000, then execute natively:
+  ```bash
+  cloudflared tunnel --url http://localhost:8000
+  ```
+  Cloudflare generates a free public HTTPS endpoint (e.g. `https://<subdomain>.trycloudflare.com`). Paste this URL into your Vercel frontend.
+
+- **Option B: Production Managed Cloudflare Tunnel (Custom Domain)**:
+  1. In Cloudflare Zero Trust $\to$ Networks $\to$ Tunnels, create a tunnel and assign public hostname `api.yourdomain.com` to `backend:8000`.
+  2. Launch with Docker Compose:
+     ```bash
+     export TUNNEL_TOKEN="<your_cloudflare_tunnel_token>"
+     docker compose -f deploy/cloudflare-tunnel/docker-compose.tunnel.yml up -d
+     ```
+  3. Includes read-only mounts for model checkpoints and dataset directories, configurable `CORS_ORIGINS`, `CORS_ORIGIN_REGEX`, and optional `API_ACCESS_TOKEN` (`X-API-Key`).
 
 ---
 

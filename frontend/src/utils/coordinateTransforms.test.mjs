@@ -307,3 +307,37 @@ describe('Phase 4: Workstation Dynamic Coordinates & Anatomical Lobe Derivation'
     assert.equal(resApex.lobe, 'Right Upper Lobe (RUL)');
   });
 });
+
+describe('Phase 5: Deployment Configuration & Backend URL Resolution', () => {
+  function resolveApiBase(storedUrl, envUrl) {
+    if (storedUrl && storedUrl.trim()) {
+      const clean = storedUrl.trim().replace(/\/+$/, '');
+      return clean.endsWith('/api/v2') ? clean : `${clean}/api/v2`;
+    }
+    if (envUrl && envUrl.trim()) {
+      const clean = envUrl.trim().replace(/\/+$/, '');
+      return clean.endsWith('/api/v2') ? clean : `${clean}/api/v2`;
+    }
+    return '/api/v2';
+  }
+
+  test('Test 16: LocalStorage overrides environment variable and default', () => {
+    const base = resolveApiBase('https://custom-tunnel.trycloudflare.com', 'https://env.vercel.app');
+    assert.equal(base, 'https://custom-tunnel.trycloudflare.com/api/v2');
+  });
+
+  test('Test 17: Preserves existing /api/v2 suffix if already provided', () => {
+    const base = resolveApiBase('https://custom-tunnel.trycloudflare.com/api/v2', null);
+    assert.equal(base, 'https://custom-tunnel.trycloudflare.com/api/v2');
+  });
+
+  test('Test 18: Falls back to VITE_API_BASE_URL when localStorage is empty', () => {
+    const base = resolveApiBase('', 'https://deployed-api.example.com');
+    assert.equal(base, 'https://deployed-api.example.com/api/v2');
+  });
+
+  test('Test 19: Falls back to relative /api/v2 when both localStorage and env are empty', () => {
+    const base = resolveApiBase('', '');
+    assert.equal(base, '/api/v2');
+  });
+});

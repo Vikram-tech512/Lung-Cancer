@@ -1,6 +1,6 @@
 import React, { useState, useRef } from 'react';
-import { Upload, CheckCircle2, AlertTriangle, XCircle, Shield, FileText, ArrowRight, Loader2, HardDrive, RefreshCw } from 'lucide-react';
-import { API_BASE } from '../services/api';
+import { Upload, CheckCircle2, AlertTriangle, XCircle, Shield, FileText, ArrowRight, Loader2, HardDrive, RefreshCw, Database, Sparkles } from 'lucide-react';
+import { API_BASE, getApiBase, getApiHeaders } from '../services/api';
 import { Badge } from '../components/ui/Badge';
 import { Panel } from '../components/ui/Panel';
 
@@ -38,7 +38,45 @@ export const IntakePanel: React.FC<IntakePanelProps> = ({ onStudyLoaded }) => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [result, setResult] = useState<QCResult | null>(null);
   const [dragOver, setDragOver] = useState<boolean>(false);
+  const [isExampleLoading, setIsExampleLoading] = useState<boolean>(false);
+  const [exampleStatus, setExampleStatus] = useState<string | null>(null);
+  const [isLimitExceeded, setIsLimitExceeded] = useState<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleLoadExample = async () => {
+    setIsExampleLoading(true);
+    setErrorMsg(null);
+    setIsLimitExceeded(false);
+    setExampleStatus('Fetching available verified example scans…');
+    try {
+      const base = getApiBase();
+      const headers = getApiHeaders({ 'Content-Type': 'application/json' });
+      const exRes = await fetch(`${base}/examples`, { headers: getApiHeaders() });
+      if (!exRes.ok) throw new Error(`Failed to list example scans (${exRes.status})`);
+      const exData = await exRes.json();
+      if (!exData.examples || exData.examples.length === 0) {
+        throw new Error(exData.message || 'No example scans found under LUNA16_DATA_DIR on the backend.');
+      }
+      const targetScan = exData.examples[0];
+      setExampleStatus(`Ingesting ${targetScan.filename}…`);
+      const postRes = await fetch(`${base}/examples`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ filename: targetScan.filename }),
+      });
+      const postData = await postRes.json();
+      if (!postRes.ok) throw new Error(postData.detail || 'Failed to load example scan');
+      setExampleStatus(`Successfully loaded ${targetScan.filename} (Study: ${postData.study_id})`);
+      if (postData.study_id) {
+        onStudyLoaded(postData.study_id);
+      }
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed loading example scan');
+      setExampleStatus(null);
+    } finally {
+      setIsExampleLoading(false);
+    }
+  };
 
   const handleFileDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -46,6 +84,7 @@ export const IntakePanel: React.FC<IntakePanelProps> = ({ onStudyLoaded }) => {
     if (e.dataTransfer.files && e.dataTransfer.files[0]) {
       setFile(e.dataTransfer.files[0]);
       setErrorMsg(null);
+      setIsLimitExceeded(false);
     }
   };
 
@@ -53,6 +92,7 @@ export const IntakePanel: React.FC<IntakePanelProps> = ({ onStudyLoaded }) => {
     if (e.target.files && e.target.files[0]) {
       setFile(e.target.files[0]);
       setErrorMsg(null);
+      setIsLimitExceeded(false);
     }
   };
 
@@ -60,25 +100,39 @@ export const IntakePanel: React.FC<IntakePanelProps> = ({ onStudyLoaded }) => {
     if (!file) return;
     setIsUploading(true);
     setErrorMsg(null);
+    setIsLimitExceeded(false);
     setResult(null);
 
     const formData = new FormData();
     formData.append('file', file);
 
     try {
-      const response = await fetch(`${API_BASE}/dicom/upload`, {
+      const base = getApiBase();
+      const headers = getApiHeaders();
+      const response = await fetch(`${base}/dicom/upload`, {
         method: 'POST',
+        headers,
         body: formData,
       });
 
       if (!response.ok) {
+        if (response.status === 413) {
+          setIsLimitExceeded(true);
+          throw new Error('Upload limit exceeded (HTTP 413). CT scans frequently exceed edge tunnel upload limits (100 MB). Please use "Load example scan" to load verified research CT volumes directly.');
+        }
         const errData = await response.json().catch(() => null);
         throw new Error(errData?.detail || `Upload failed with HTTP ${response.status}`);
       }
 
       const data: QCResult = await response.json();
       setResult(data);
+      if (data.study_id) {
+        onStudyLoaded(data.study_id);
+      }
     } catch (err: any) {
+      if (err.message?.includes('413') || err.message?.toLowerCase().includes('payload too large') || err.message?.toLowerCase().includes('entity too large')) {
+        setIsLimitExceeded(true);
+      }
       setErrorMsg(err.message || 'An error occurred during DICOM upload.');
     } finally {
       setIsUploading(false);
@@ -98,6 +152,59 @@ export const IntakePanel: React.FC<IntakePanelProps> = ({ onStudyLoaded }) => {
         </div>
         <Badge variant="neutral">Research Use Only</Badge>
       </header>
+
+      {/* Primary Path: Load Verified Example CT Scan */}
+      <Panel>
+        <div style={{
+          padding: '16px 20px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '12px',
+          background: 'linear-gradient(135deg, rgba(37,99,235,0.06) 0%, rgba(124,58,237,0.06) 100%)',
+          borderRadius: 'var(--radius)',
+          border: '1px solid rgba(37,99,235,0.2)'
+        }}>
+          <div style={{ maxWidth: '680px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+              <Badge variant="accent">Primary Path</Badge>
+              <span style={{ fontWeight: 600, fontSize: '14px', color: 'var(--text-main)' }}>
+                Load Verified Research CT Scan (Zero Upload Limit)
+              </span>
+            </div>
+            <p style={{ margin: 0, fontSize: '12px', color: 'var(--text-muted)', lineHeight: '1.4' }}>
+              Cloudflare Tunnels and edge proxies enforce HTTP payload size limits (typically 100 MB). To evaluate full 3D volumetric analysis without network bandwidth or size constraints, load a verified LUNA16 research scan directly from dataset storage.
+            </p>
+            {exampleStatus && (
+              <div style={{ fontSize: '11px', color: 'var(--status-success)', marginTop: '6px', fontWeight: 600 }}>
+                ✓ {exampleStatus}
+              </div>
+            )}
+          </div>
+          <button
+            onClick={handleLoadExample}
+            disabled={isExampleLoading}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              padding: '9px 18px',
+              borderRadius: 'var(--radius)',
+              border: 'none',
+              background: isExampleLoading ? 'var(--border)' : 'var(--accent)',
+              color: '#ffffff',
+              fontWeight: 600,
+              fontSize: '13px',
+              cursor: isExampleLoading ? 'not-allowed' : 'pointer',
+              whiteSpace: 'nowrap'
+            }}
+          >
+            {isExampleLoading ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
+            <span>{isExampleLoading ? 'Loading Scan…' : 'Load Example Scan'}</span>
+          </button>
+        </div>
+      </Panel>
 
       {/* Upload Dropzone */}
       <Panel>
@@ -167,18 +274,43 @@ export const IntakePanel: React.FC<IntakePanelProps> = ({ onStudyLoaded }) => {
 
           {errorMsg && (
             <div style={{
-              padding: '12px 14px',
+              padding: '14px 16px',
               borderRadius: 'var(--radius)',
               background: 'rgba(239, 68, 68, 0.1)',
               border: '1px solid rgba(239, 68, 68, 0.3)',
               color: 'var(--status-danger)',
               fontSize: '13px',
               display: 'flex',
-              alignItems: 'center',
+              flexDirection: 'column',
               gap: '8px'
             }}>
-              <XCircle size={16} />
-              <span>{errorMsg}</span>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
+                <XCircle size={16} style={{ marginTop: '2px', flexShrink: 0 }} />
+                <span>{errorMsg}</span>
+              </div>
+              {isLimitExceeded && (
+                <div style={{ borderTop: '1px solid rgba(239,68,68,0.2)', paddingTop: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                  <span style={{ fontSize: '12px', color: 'var(--text-main)' }}>
+                    Bypass edge tunnel upload limitations by loading pre-verified research scans directly:
+                  </span>
+                  <button
+                    onClick={handleLoadExample}
+                    disabled={isExampleLoading}
+                    style={{
+                      padding: '5px 12px',
+                      borderRadius: 'var(--radius)',
+                      border: 'none',
+                      background: 'var(--accent)',
+                      color: '#ffffff',
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    Load Example Scan Instead
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

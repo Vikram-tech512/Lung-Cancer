@@ -6,26 +6,107 @@
  */
 
 /**
- * In production (S3 + CloudFront), VITE_API_BASE_URL is injected at build time
- * by the GitHub Actions workflow and points to the EC2 public IP/domain.
- * In local dev, falls back to relative '/api/v2' (proxied by Vite to localhost:8000).
+ * frontend/src/services/api.ts
+ * =============================
+ * Unified API Client for Lung Nodule AI Research Platform.
+ *
+ * Backend URL resolution order (Task 1):
+ *   1. localStorage ('backend_url' or 'api_base_url')
+ *   2. import.meta.env.VITE_API_BASE_URL
+ *   3. Relative '/api/v2' (proxied by Vite/server)
  */
-export const API_BASE = import.meta.env.VITE_API_BASE_URL
-  ? `${import.meta.env.VITE_API_BASE_URL}/api/v2`
-  : '/api/v2';
+
+export function getStoredBackendUrl(): string {
+  try {
+    const val = localStorage.getItem('backend_url') || localStorage.getItem('api_base_url');
+    return val ? val.trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+export function setStoredBackendUrl(url: string): void {
+  try {
+    const clean = url.trim();
+    if (clean) {
+      localStorage.setItem('backend_url', clean);
+    } else {
+      localStorage.removeItem('backend_url');
+      localStorage.removeItem('api_base_url');
+    }
+    API_BASE = getApiBase();
+  } catch {}
+}
+
+export function getStoredApiKey(): string {
+  try {
+    const key = localStorage.getItem('api_access_token') || localStorage.getItem('api_key');
+    return key ? key.trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+export function setStoredApiKey(key: string): void {
+  try {
+    const clean = key.trim();
+    if (clean) {
+      localStorage.setItem('api_access_token', clean);
+    } else {
+      localStorage.removeItem('api_access_token');
+      localStorage.removeItem('api_key');
+    }
+  } catch {}
+}
+
+export function getApiBase(): string {
+  const custom = getStoredBackendUrl();
+  if (custom) {
+    const clean = custom.replace(/\/+$/, '');
+    return clean.endsWith('/api/v2') ? clean : `${clean}/api/v2`;
+  }
+  if (import.meta.env.VITE_API_BASE_URL) {
+    const envBase = (import.meta.env.VITE_API_BASE_URL as string).trim().replace(/\/+$/, '');
+    return envBase.endsWith('/api/v2') ? envBase : `${envBase}/api/v2`;
+  }
+  return '/api/v2';
+}
+
+export function getApiHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const apiKey = getStoredApiKey();
+  const headers: Record<string, string> = { ...extra };
+  if (apiKey) {
+    headers['X-API-Key'] = apiKey;
+  }
+  return headers;
+}
+
+export let API_BASE: string = getApiBase();
+
+export function updateApiBase(newUrl?: string): string {
+  if (newUrl !== undefined) {
+    setStoredBackendUrl(newUrl);
+  }
+  API_BASE = getApiBase();
+  return API_BASE;
+}
 
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
-  const headers: Record<string, string> = {
+  const base = getApiBase();
+  const headers = getApiHeaders({
     'Content-Type': 'application/json',
     ...(options.headers as Record<string, string> || {})
-  };
+  });
 
-  const response = await fetch(`${API_BASE}${endpoint}`, {
+  const response = await fetch(`${base}${endpoint}`, {
     ...options,
     headers
   });
 
   if (!response.ok) {
+    if (response.status === 413) {
+      throw new Error('Upload limit exceeded (HTTP 413). CT scans can exceed edge proxy upload limits (100 MB). Please use "Load example scan" to load verified research CT volumes.');
+    }
     const errorText = await response.text();
     throw new Error(`HTTP ${response.status}: ${errorText}`);
   }
@@ -43,11 +124,17 @@ export const api = {
 
   // DICOM Intake & Quality Gate
   uploadDicom: (formData?: FormData) => {
-    return fetch(`${API_BASE}/dicom/upload`, {
+    const base = getApiBase();
+    const headers = getApiHeaders();
+    return fetch(`${base}/dicom/upload`, {
       method: 'POST',
+      headers,
       body: formData
     }).then(async res => {
       if (!res.ok) {
+        if (res.status === 413) {
+          throw new Error('Upload limit exceeded (HTTP 413). CT scans can exceed edge proxy upload limits (100 MB). Please use "Load example scan" to load verified research CT volumes.');
+        }
         const err = await res.json().catch(() => ({ detail: res.statusText }));
         throw new Error(err.detail || `Upload failed with status ${res.status}`);
       }
@@ -93,8 +180,11 @@ export const api = {
     data.append('epochs', epochs.toString());
     data.append('batch_size', batchSize.toString());
     data.append('learning_rate', lr.toString());
-    return fetch(`${API_BASE}/training/start`, {
+    const base = getApiBase();
+    const headers = getApiHeaders();
+    return fetch(`${base}/training/start`, {
       method: 'POST',
+      headers,
       body: data
     }).then(res => res.json());
   },

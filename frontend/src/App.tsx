@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import {
   Upload, Eye, Activity, BrainCircuit, Ruler, FileText,
   Database, Award, GitBranch, Cpu, Box, HardDrive, Shield,
+  Settings, Server, Key, RefreshCw, Check, X,
   LucideIcon
 } from 'lucide-react';
 
@@ -16,7 +17,15 @@ import { BenchmarkPanel } from './panels/BenchmarkPanel';
 import { ExperimentsPanel } from './panels/ExperimentsPanel';
 import { TrainingPanel } from './panels/TrainingPanel';
 import { RegistryPanel } from './panels/RegistryPanel';
-import { API_BASE } from './services/api';
+import {
+  API_BASE,
+  getApiBase,
+  getStoredBackendUrl,
+  setStoredBackendUrl,
+  getStoredApiKey,
+  setStoredApiKey,
+  getApiHeaders
+} from './services/api';
 
 export type PanelId =
   | 'intake'
@@ -63,31 +72,81 @@ export const App: React.FC = () => {
   const [studyDate, setStudyDate] = useState<string>('Not available');
   const [isSyntheticStudy, setIsSyntheticStudy] = useState<boolean>(false);
   const [backendReady, setBackendReady] = useState<boolean | null>(null);
+  const [backendStatusText, setBackendStatusText] = useState<string>('Connecting…');
+  const [showSettings, setShowSettings] = useState<boolean>(false);
+  const [customUrlInput, setCustomUrlInput] = useState<string>(getStoredBackendUrl());
+  const [apiKeyInput, setApiKeyInput] = useState<string>(getStoredApiKey());
+  const [activeEndpointDisplay, setActiveEndpointDisplay] = useState<string>(getApiBase());
   const [modelVersion, setModelVersion] = useState<string>('Not available');
+
+  const checkReady = async () => {
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => {
+        try { controller.abort(); } catch {}
+      }, 3000);
+      const base = getApiBase();
+      const headers = getApiHeaders();
+      const testUrl = base.endsWith('/api/v2') ? `${base}/health` : `${base}/api/v2/health`;
+      const r = await fetch(testUrl, { headers, signal: controller.signal })
+        .catch(() => fetch(`${base}/cases`, { headers, signal: controller.signal }));
+      clearTimeout(timeoutId);
+      if (r && r.ok) {
+        setBackendReady(true);
+        setBackendStatusText('Connected');
+      } else if (r && r.status === 401) {
+        setBackendReady(false);
+        setBackendStatusText('Auth Failed (401)');
+      } else {
+        setBackendReady(false);
+        setBackendStatusText('Unreachable');
+      }
+    } catch {
+      setBackendReady(false);
+      setBackendStatusText('Unreachable');
+    }
+  };
+
+  const handleSaveSettings = () => {
+    setStoredBackendUrl(customUrlInput);
+    setStoredApiKey(apiKeyInput);
+    setActiveEndpointDisplay(getApiBase());
+    setShowSettings(false);
+    setBackendReady(null);
+    setBackendStatusText('Connecting…');
+    checkReady();
+    const base = getApiBase();
+    fetch(`${base}/cases`, { headers: getApiHeaders() })
+      .then(r => r.ok ? r.json() : { cases: [] })
+      .then(d => {
+        if (d && Array.isArray(d.cases) && d.cases.length > 0) {
+          setCurrentStudyId(d.cases[0].study_id);
+          setIsSyntheticStudy(!!d.cases[0].is_synthetic);
+        }
+      })
+      .catch(() => {});
+  };
+
+  const handleResetSettings = () => {
+    setStoredBackendUrl('');
+    setStoredApiKey('');
+    setCustomUrlInput('');
+    setApiKeyInput('');
+    setActiveEndpointDisplay(getApiBase());
+    setShowSettings(false);
+    setBackendReady(null);
+    setBackendStatusText('Connecting…');
+    checkReady();
+  };
 
   // Poll backend health status
   useEffect(() => {
     let timerId: any = null;
-    const checkReady = async () => {
-      try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => {
-          try { controller.abort(); } catch {}
-        }, 2000);
-        // Try /health/ready then fallback to /api/v2/health
-        const r = await fetch('/health/ready', { signal: controller.signal })
-          .catch(() => fetch('/api/v2/health', { signal: controller.signal }));
-        clearTimeout(timeoutId);
-        setBackendReady(r ? r.ok : false);
-      } catch {
-        setBackendReady(false);
-      }
-    };
-
     checkReady();
     timerId = setInterval(checkReady, 15000);
-    // Fetch available studies on initial load
-    fetch(`${API_BASE}/cases`)
+
+    const base = getApiBase();
+    fetch(`${base}/cases`, { headers: getApiHeaders() })
       .then(r => r.ok ? r.json() : { cases: [] })
       .then(d => {
         if (d && Array.isArray(d.cases) && d.cases.length > 0) {
@@ -170,8 +229,23 @@ export const App: React.FC = () => {
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '11px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '11px', position: 'relative' }}>
+          <button
+            onClick={() => setShowSettings(!showSettings)}
+            title="Configure Backend URL & Access Token"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '4px 8px',
+              borderRadius: 'var(--radius)',
+              border: '1px solid var(--border)',
+              background: 'var(--bg-panel)',
+              color: 'var(--text-main)',
+              cursor: 'pointer',
+              fontSize: '11px'
+            }}
+          >
             <span
               style={{
                 width: '7px',
@@ -180,10 +254,115 @@ export const App: React.FC = () => {
                 background: backendReady === true ? 'var(--status-success)' : backendReady === false ? 'var(--status-danger)' : 'var(--status-warning)',
               }}
             />
-            <span style={{ color: 'var(--text-muted)' }}>
-              Backend: {backendReady === true ? 'Connected' : backendReady === false ? 'Offline' : 'Connecting'}
+            <span style={{ fontWeight: 600 }}>
+              Backend: {backendReady === true ? 'Connected' : backendReady === false ? 'Unreachable' : 'Connecting…'}
             </span>
-          </div>
+            <span style={{ color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', fontSize: '10px', maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              ({activeEndpointDisplay})
+            </span>
+            <Settings size={12} color="var(--text-muted)" />
+          </button>
+
+          {showSettings && (
+            <div style={{
+              position: 'absolute',
+              top: '32px',
+              right: 0,
+              width: '330px',
+              background: 'var(--bg-panel)',
+              border: '1px solid var(--border)',
+              borderRadius: 'var(--radius)',
+              boxShadow: '0 8px 24px rgba(0,0,0,0.3)',
+              padding: '14px',
+              zIndex: 1000,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px'
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontWeight: 600, fontSize: '12px' }}>Backend Connection Settings</span>
+                <button onClick={() => setShowSettings(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}>
+                  <X size={14} />
+                </button>
+              </div>
+
+              <div>
+                <label style={{ fontSize: '10px', color: 'var(--text-muted)', display: 'block', marginBottom: '3px' }}>
+                  Backend API URL (Precedence: localStorage &gt; VITE_API_BASE_URL &gt; /api/v2)
+                </label>
+                <input
+                  type="text"
+                  value={customUrlInput}
+                  onChange={(e) => setCustomUrlInput(e.target.value)}
+                  placeholder="https://api.yourdomain.com (or relative /api/v2)"
+                  style={{
+                    width: '100%',
+                    padding: '6px 8px',
+                    borderRadius: 'var(--radius)',
+                    border: '1px solid var(--border)',
+                    background: 'var(--bg-main)',
+                    color: 'var(--text-main)',
+                    fontSize: '11px',
+                    fontFamily: 'var(--font-mono)'
+                  }}
+                />
+              </div>
+
+              <div>
+                <label style={{ fontSize: '10px', color: 'var(--text-muted)', display: 'block', marginBottom: '3px' }}>
+                  API Access Token / X-API-Key (Optional)
+                </label>
+                <input
+                  type="password"
+                  value={apiKeyInput}
+                  onChange={(e) => setApiKeyInput(e.target.value)}
+                  placeholder="Leave empty if auth is disabled"
+                  style={{
+                    width: '100%',
+                    padding: '6px 8px',
+                    borderRadius: 'var(--radius)',
+                    border: '1px solid var(--border)',
+                    background: 'var(--bg-main)',
+                    color: 'var(--text-main)',
+                    fontSize: '11px',
+                    fontFamily: 'var(--font-mono)'
+                  }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', marginTop: '4px' }}>
+                <button
+                  onClick={handleResetSettings}
+                  style={{
+                    padding: '5px 10px',
+                    borderRadius: 'var(--radius)',
+                    border: '1px solid var(--border)',
+                    background: 'transparent',
+                    color: 'var(--text-muted)',
+                    fontSize: '11px',
+                    cursor: 'pointer'
+                  }}
+                >
+                  Reset Default
+                </button>
+                <button
+                  onClick={handleSaveSettings}
+                  style={{
+                    padding: '5px 12px',
+                    borderRadius: 'var(--radius)',
+                    border: 'none',
+                    background: 'var(--accent)',
+                    color: '#ffffff',
+                    fontSize: '11px',
+                    fontWeight: 600,
+                    cursor: 'pointer'
+                  }}
+                >
+                  Save &amp; Connect
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </header>
 
