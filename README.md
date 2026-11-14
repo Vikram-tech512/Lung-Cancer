@@ -57,10 +57,10 @@ Lung-Cancer/
 │   │       ├── pipeline.py             # IBSI-compliant feature extraction with SQLite cache
 │   │       └── feature_selector.py     # Variance, LASSO, RFE, and Mutual Information selection
 │   ├── models/                         # 3D deep learning architectures
-│   │   ├── classification/             # ResNet3D-50, ResNet3D-18 Half, DenseNet3D-121, Swin3D
+│   │   ├── classification/             # ResNet3D, DenseNet3D, Swin3D, and HybridViT placeholder
 │   │   ├── segmentation/               # 3D U-Net and nnU-Net wrapper
-│   │   ├── detection/                  # 3D volumetric nodule detector architecture
-│   │   ├── radiomics/                  # PyRadiomics extractor, XGBoost, and Random Forest
+│   │   ├── detection/                  # Package namespace; Stage 3 uses a heuristic detector
+│   │   ├── radiomics/                  # PyRadiomics feature extractor
 │   │   └── ensemble/                   # Multimodal Ensemble Engine
 │   ├── dicom/                          # DICOM processing & clinical interop
 │   │   ├── loader.py                   # Pydicom volumetric series reader
@@ -73,7 +73,7 @@ Lung-Cancer/
 │   ├── uncertainty/                    # Bayesian approximation (mc_dropout.py)
 │   ├── calibration/                    # Post-hoc probability calibration (temperature_scaling.py)
 │   ├── robustness/                     # Clinical stress-testing (ct_perturbations.py)
-│   ├── datasets/                       # Real & synthetic cohort loaders (luna16.py, lidc_idri.py, synthetic_volumes.py)
+│   ├── datasets/                       # LUNA16/LIDC-IDRI, synthetic volumes, split, and download helpers
 │   ├── experiments/                    # Experiment tracking & model registry (models_registry.json, model_registry.py)
 │   ├── database/                       # Relational database persistence (database.py, models.py, models_db.py)
 │   ├── core/                           # Platform core configuration (config.py, constants.py, clinical_gate.py)
@@ -90,9 +90,11 @@ Lung-Cancer/
 │   ├── package.json                    # Frontend dependencies and Vite build scripts
 │   └── vite.config.ts                  # Vite build and dev server configuration
 │
-├── deploy/                             # Observability & deployment configuration
+├── deploy/                             # Cloudflare deployment and observability configuration
+│   ├── cloudflare-tunnel/              # Docker Compose tunnel for the backend
 │   ├── prometheus/                     # Prometheus metrics scrape configuration
-│   └── grafana/provisioning/           # Automated dashboard and datasource provisioning
+│   ├── grafana/provisioning/           # Automated dashboard and datasource provisioning
+│   └── start-free-online.ps1           # Local launcher with a Cloudflare quick tunnel
 │
 ├── experiments/                        # Scientific benchmark experiments
 │   └── run_ieee_experiments.py         # IEEE benchmark evaluation runner
@@ -117,6 +119,22 @@ Lung-Cancer/
 ├── .gitignore                          # Repository gitignore definitions
 └── README.md                           # Master project documentation
 ```
+
+## Model status
+
+| Component | Trained? | Evaluated? | Evidence (results file) |
+|---|---|---|---|
+| ResNet3D-18 Half | Yes | Yes | `results/table1_test_metrics.csv`, `results/exp_01_metrics.json` |
+| ResNet3D-50 | not trained | not evaluated | — |
+| DenseNet3D-121 | not trained | not evaluated | — |
+| Swin Transformer 3D | not trained | not evaluated | — |
+| HybridViT placeholder | not trained | not evaluated | — |
+| 3D U-Net | not trained | not evaluated | — |
+| nnU-Net wrapper | not trained | not evaluated | — |
+| Multimodal ensemble | not trained | not evaluated | — |
+| Stage 3 heuristic candidate detector | No (heuristic) | Yes (pipeline-level) | `results/exp_01_metrics.json` |
+
+Evaluation status here means a corresponding result artifact is present; it does not imply clinical validation.
 
 ---
 
@@ -226,7 +244,7 @@ backend/tests/test_models.py::test_ensemble_forward PASSED
 
 ### Stage 3 Candidate Detection Status (Preliminary Heuristic Benchmark)
 
-There is no trained deep learning detector checkpoint for Stage 3 in the repository (`checkpoints/retinanet3d_best.pt` does not exist). The platform operates an optimized, rule-based heuristic detector:
+Stage 3 uses an optimized, rule-based heuristic detector; no trained deep-learning detector checkpoint is present. The detector is:
 - **Segmentation Constraint**: Restricts candidate search strictly within the segmented lung parenchyma mask.
 - **Multi-Scale Blob Detection**: 3D Difference of Gaussians (DoG) evaluated across scales $\sigma \in [1.2, 2.5, 4.2]\text{ mm}$ on downsampled volumes ($2\times$ subsampling for sub-2s execution latency).
 - **Vessel-Likeness & Morphological Filtering**: Rejects elongated tubular pulmonary blood vessels and pleural sheets using 3D spatial covariance eigenvalues (elongation ratio $\sqrt{\lambda_1 / \lambda_2} > 4.5$ or flatness $> 6.0$).
