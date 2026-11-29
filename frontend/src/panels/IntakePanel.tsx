@@ -34,6 +34,7 @@ interface QCResult {
 
 export const IntakePanel: React.FC<IntakePanelProps> = ({ onStudyLoaded }) => {
   const [file, setFile] = useState<File | null>(null);
+  const [folderFiles, setFolderFiles] = useState<File[]>([]);
   const [isUploading, setIsUploading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [result, setResult] = useState<QCResult | null>(null);
@@ -52,6 +53,7 @@ export const IntakePanel: React.FC<IntakePanelProps> = ({ onStudyLoaded }) => {
     review_assignment?: { assigned_reader?: string; priority?: string };
   } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const base = getApiBase();
@@ -119,6 +121,16 @@ export const IntakePanel: React.FC<IntakePanelProps> = ({ onStudyLoaded }) => {
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       setFile(e.target.files[0]);
+      setFolderFiles([]);
+      setErrorMsg(null);
+      setIsLimitExceeded(false);
+    }
+  };
+
+  const handleFolderSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files.length > 0) {
+      setFolderFiles(Array.from(e.target.files));
+      setFile(null);
       setErrorMsg(null);
       setIsLimitExceeded(false);
     }
@@ -168,14 +180,20 @@ export const IntakePanel: React.FC<IntakePanelProps> = ({ onStudyLoaded }) => {
   };
 
   const handleRunDetection = async () => {
-    if (!file) return;
+    if (!file && folderFiles.length === 0) return;
     setIsDetecting(true);
     setErrorMsg(null);
     setIsLimitExceeded(false);
     setDetectResult(null);
 
     const formData = new FormData();
-    formData.append('file', file);
+    if (folderFiles.length > 0) {
+      for (const f of folderFiles) {
+        formData.append('files', f, (f as any).webkitRelativePath || f.name);
+      }
+    } else if (file) {
+      formData.append('file', file);
+    }
 
     try {
       const v1Base = getApiV1Base();
@@ -328,14 +346,30 @@ export const IntakePanel: React.FC<IntakePanelProps> = ({ onStudyLoaded }) => {
                 accept=".zip,.dcm,.tar.gz,.mhd"
                 style={{ display: 'none' }}
               />
+              <input
+                type="file"
+                ref={folderInputRef}
+                onChange={handleFolderSelect}
+                {...({ webkitdirectory: '', directory: '' } as any)}
+                style={{ display: 'none' }}
+              />
             <Upload size={32} color="var(--accent)" />
             <div>
               <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-main)' }}>
-                {file ? file.name : 'Select or drag & drop thoracic CT DICOM archive (.zip) or slice (.dcm)'}
+                {folderFiles.length > 0
+                  ? `${folderFiles.length} DICOM/CT files selected from folder`
+                  : (file ? file.name : 'Select or drag & drop thoracic CT DICOM archive (.zip) or slice (.dcm)')}
               </div>
               <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                {file ? `${(file.size / (1024 * 1024)).toFixed(2)} MB · Click to choose different file` : 'Supports multi-slice DICOM series, volumetric archives, and LUNA16/LIDC archives'}
+                {file ? `${(file.size / (1024 * 1024)).toFixed(2)} MB · Click to choose different file` : 'Supports multi-slice DICOM series, folder uploads, volumetric archives, and LUNA16/LIDC archives'}
               </div>
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); folderInputRef.current?.click(); }}
+                style={{ marginTop: '8px', padding: '4px 10px', fontSize: '11px', borderRadius: 'var(--radius)', border: '1px solid var(--border)', background: 'var(--bg-surface)', color: 'var(--text-main)', cursor: 'pointer' }}
+              >
+                Or Select DICOM Folder
+              </button>
             </div>
           </div>
 
@@ -366,7 +400,7 @@ export const IntakePanel: React.FC<IntakePanelProps> = ({ onStudyLoaded }) => {
               </button>
               <button
                 onClick={handleRunDetection}
-                disabled={!file || isDetecting || isUploading}
+                disabled={(!file && folderFiles.length === 0) || isDetecting || isUploading}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -374,11 +408,11 @@ export const IntakePanel: React.FC<IntakePanelProps> = ({ onStudyLoaded }) => {
                   padding: '8px 18px',
                   borderRadius: 'var(--radius)',
                   border: 'none',
-                  background: !file || isDetecting || isUploading ? 'var(--border)' : 'var(--accent)',
+                  background: (!file && folderFiles.length === 0) || isDetecting || isUploading ? 'var(--border)' : 'var(--accent)',
                   color: '#ffffff',
                   fontWeight: 600,
                   fontSize: '13px',
-                  cursor: !file || isDetecting || isUploading ? 'not-allowed' : 'pointer',
+                  cursor: (!file && folderFiles.length === 0) || isDetecting || isUploading ? 'not-allowed' : 'pointer',
                 }}
               >
                 {isDetecting ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}

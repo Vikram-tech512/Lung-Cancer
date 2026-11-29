@@ -126,3 +126,22 @@ def test_detect_nodules_happy_path_and_task_auto_assignment(client):
     pdf_res = client.get(f"/api/v2/study/{study_id}/report/pdf")
     assert pdf_res.status_code == 200
     assert len(pdf_res.content) > 0
+
+
+def test_detect_nodules_folder_upload_and_trailing_slash(client):
+    """Uploading multiple DICOM slices via `files` field (folder upload) to /api/v1/detect-nodules/ must succeed."""
+    multipart_files = []
+    for i in range(6):
+        ds = create_synthetic_slice(z_pos=i * 2.0, manufacturer="GE", slice_thickness=2.0)
+        ds.PhotometricInterpretation = "MONOCHROME2"
+        ds.SamplesPerPixel = 1
+        s_buf = io.BytesIO()
+        ds.save_as(s_buf, write_like_original=False)
+        multipart_files.append(("files", (f"study_folder/slice_{i:03d}.dcm", s_buf.getvalue(), "application/dicom")))
+
+    res = client.post("/api/v1/detect-nodules/", files=multipart_files)
+    assert res.status_code == 200
+    data = res.json()
+    assert data["detector_backend"] in ("heuristic_log_dog", "nndetection")
+    assert data["status"] == "PRELIMINARY — requires clinician review"
+
