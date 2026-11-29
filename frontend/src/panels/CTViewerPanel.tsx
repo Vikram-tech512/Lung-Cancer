@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { API_BASE, api } from '../services/api';
 import { Badge } from '../components/ui/Badge';
+import { LungNoduleOverlay } from '../components/LungNoduleOverlay';
 import { calculateMultiplanarLocalization } from '../utils/coordinateTransforms';
 
 export interface FindingItem {
@@ -87,6 +88,7 @@ export const CTViewerPanel: React.FC<CTViewerPanelProps> = ({
   const [findings, setFindings] = useState<FindingItem[]>([]);
   const [selectedFindingId, setSelectedFindingId] = useState<string>('');
   const [riskThreshold, setRiskThreshold] = useState<number>(0.15); // Sensitivity-first threshold
+  const [showNoduleOverlay, setShowNoduleOverlay] = useState<boolean>(true);
   const [blindReadMode, setBlindReadMode] = useState<boolean>(false);
   const [editingFindingId, setEditingFindingId] = useState<string | null>(null);
   const [editNotes, setEditNotes] = useState<string>('');
@@ -894,6 +896,29 @@ export const CTViewerPanel: React.FC<CTViewerPanelProps> = ({
               height: '100%',
               objectFit: 'contain',
               cursor: isPanning ? 'grabbing' : 'crosshair'
+            }}
+          />
+          <LungNoduleOverlay
+            nodules={findings}
+            currentSlice={sliceIndex}
+            plane={viewingPlane}
+            volumeDimensions={{
+              matrix_width: 512,
+              matrix_height: 512,
+              total_slices: totalSlices,
+              pixel_spacing_x_mm: pixelSpacing[1] || 0.703,
+              pixel_spacing_y_mm: pixelSpacing[0] || 0.703,
+              slice_thickness_mm: sliceThickness || 1.25,
+            }}
+            canvasSize={{ width: 512, height: 512 }}
+            selectedNoduleId={selectedFindingId}
+            showOverlay={!blindReadMode && showNoduleOverlay}
+            onToggleOverlay={setShowNoduleOverlay}
+            confidenceThreshold={riskThreshold}
+            onConfidenceChange={setRiskThreshold}
+            onSelectNodule={(noduleId, targetSlice) => {
+              setSelectedFindingId(noduleId);
+              setSliceIndex(targetSlice);
             }}
           />
 

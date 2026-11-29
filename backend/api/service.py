@@ -2535,26 +2535,29 @@ MAX_DETECT_ARCHIVE_BYTES = 500 * 1024 * 1024  # 500 MB
 
 
 @app.post("/api/v1/detect-nodules", tags=["Detection"])
-async def detect_nodules_v1(file: Optional[UploadFile] = File(None)):
+@app.post("/api/v1/detect-nodules/", tags=["Detection"])
+@app.post("/api/v2/detect-nodules", tags=["Detection"])
+async def detect_nodules_v1(
+    file: Optional[UploadFile] = File(None),
+    files: Optional[List[UploadFile]] = File(None),
+):
     """End-to-end nodule detection endpoint:
-    Accepts a .zip archive of DICOM slices, a .dcm file, or a .mhd/.raw archive,
-    runs Safe Harbor de-identification, executes 3D DoG candidate detection,
-    persists results, and auto-assigns a follow-up clinician review task.
+    Accepts a .zip archive of DICOM slices, a folder of .dcm/.mhd files (`files`),
+    a single .dcm file, or a .mhd/.raw archive, runs Safe Harbor de-identification,
+    executes 3D detection (nnDetection if installed/configured, else LoG/DoG fallback),
+    persists results, and auto-assigns a clinician review task.
     """
     t0 = time.perf_counter()
-    if file is None:
+    upload_items: List[UploadFile] = []
+    if file is not None:
+        upload_items.append(file)
+    if files:
+        upload_items.extend([f for f in files if f is not None])
+
+    if not upload_items:
         raise HTTPException(
             status_code=400,
-            detail="No DICOM file or archive provided. Please upload a .zip archive of DICOM slices, a .dcm file, or a .mhd/.raw archive."
-        )
-
-    content = await file.read()
-    if not content:
-        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
-    if len(content) > MAX_DETECT_ARCHIVE_BYTES:
-        raise HTTPException(
-            status_code=413,
-            detail="Uploaded archive exceeds the 500 MB maximum size limit."
+            detail="No DICOM file or archive provided. Please upload a .zip archive of DICOM slices, a folder of .dcm/.mhd files, or a .dcm file."
         )
 
     import zipfile
@@ -2566,21 +2569,40 @@ async def detect_nodules_v1(file: Optional[UploadFile] = File(None)):
 
     temp_dir = Path(tempfile.mkdtemp(prefix="detect_nodules_"))
     try:
-        if zipfile.is_zipfile(io.BytesIO(content)):
-            with zipfile.ZipFile(io.BytesIO(content)) as zf:
-                for member in zf.infolist():
-                    target_path = (temp_dir / member.filename).resolve()
-                    if not str(target_path).startswith(str(temp_dir.resolve())):
-                        raise HTTPException(status_code=400, detail="Malformed archive contains illegal path traversal.")
-                    if not member.is_dir():
-                        target_path.parent.mkdir(parents=True, exist_ok=True)
-                        with zf.open(member) as src, open(target_path, "wb") as dst:
-                            shutil.copyfileobj(src, dst)
-        else:
-            fname = Path(file.filename or "slice_001.dcm").name
-            target_path = temp_dir / fname
-            with open(target_path, "wb") as dst:
-                dst.write(content)
+        total_bytes = 0
+        for up in upload_items:
+            content = await up.read()
+            if not content:
+                if len(upload_items) == 1:
+                    raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+                continue
+            total_bytes += len(content)
+            if total_bytes > MAX_DETECT_ARCHIVE_BYTES:
+                raise HTTPException(
+                    status_code=413,
+                    detail="Uploaded archive exceeds the 500 MB maximum size limit."
+                )
+            if zipfile.is_zipfile(io.BytesIO(content)):
+                with zipfile.ZipFile(io.BytesIO(content)) as zf:
+                    for member in zf.infolist():
+                        target_path = (temp_dir / member.filename).resolve()
+                        if not str(target_path).startswith(str(temp_dir.resolve())):
+                            raise HTTPException(status_code=400, detail="Malformed archive contains illegal path traversal.")
+                        if not member.is_dir():
+                            target_path.parent.mkdir(parents=True, exist_ok=True)
+                            with zf.open(member) as src, open(target_path, "wb") as dst:
+                                shutil.copyfileobj(src, dst)
+            else:
+                rel_name = (up.filename or "slice_001.dcm").replace("\\", "/").lstrip("/")
+                target_path = (temp_dir / rel_name).resolve()
+                if not str(target_path).startswith(str(temp_dir.resolve())):
+                    target_path = temp_dir / Path(rel_name).name
+                target_path.parent.mkdir(parents=True, exist_ok=True)
+                with open(target_path, "wb") as dst:
+                    dst.write(content)
+
+        if total_bytes == 0:
+            raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
         img_files = [f for f in temp_dir.rglob("*") if f.is_file() and f.suffix.lower() in [".png", ".jpg", ".jpeg", ".tif", ".tiff"]]
         mhd_files = sorted([f for f in temp_dir.rglob("*.mhd") if f.is_file()])
@@ -2605,13 +2627,9 @@ async def detect_nodules_v1(file: Optional[UploadFile] = File(None)):
                     status_code=400,
                     detail="Malformed MetaImage archive: .mhd header found but missing accompanying .raw or .zraw file."
                 )
-            import SimpleITK as sitk
             try:
-                img = sitk.ReadImage(str(mhd_path))
-                vol_hu = sitk.GetArrayFromImage(img).astype(np.float32)
-                sp = img.GetSpacing()
-                origin_xyz = img.GetOrigin()
-                spacing_zyx = (float(sp[2]), float(sp[1]), float(sp[0]))
+                vol_hu, spacing_zyx, mhd_meta = DICOMLoader.load_mhd(mhd_path)
+                origin_xyz = tuple(mhd_meta.get("OriginXYZ", [0.0, 0.0, 0.0]))
             except Exception as exc:
                 raise HTTPException(status_code=400, detail=f"Failed to read MetaImage (.mhd/.raw): {exc}")
 
@@ -2678,7 +2696,14 @@ async def detect_nodules_v1(file: Optional[UploadFile] = File(None)):
             sop_uids = [str(getattr(d, "SOPInstanceUID", f"SOP-{i:04d}")) for i, d in enumerate(ordered_ds)]
             slices_hu = []
             for d in ordered_ds:
-                arr = d.pixel_array.astype(np.float32)
+                if not hasattr(d, "PhotometricInterpretation") and hasattr(d, "PixelData"):
+                    d.PhotometricInterpretation = "MONOCHROME2"
+                if not hasattr(d, "SamplesPerPixel") and hasattr(d, "PixelData"):
+                    d.SamplesPerPixel = 1
+                try:
+                    arr = d.pixel_array.astype(np.float32)
+                except Exception as exc:
+                    raise HTTPException(status_code=400, detail=f"Unreadable DICOM pixel data: {exc}")
                 slope = float(getattr(d, "RescaleSlope", 1.0))
                 intercept = float(getattr(d, "RescaleIntercept", 0.0))
                 slices_hu.append(arr * slope + intercept)
@@ -2730,13 +2755,15 @@ async def detect_nodules_v1(file: Optional[UploadFile] = File(None)):
             )
             volume_manager.register_volume(study_id, vol_obj)
 
-        # Run 3D DoG candidate detection
+        # Run 3D candidate detection (nnDetection if available, else LoG/DoG fallback)
         detector = DetectionStage(max_candidates=100)
         candidates = detector.detect_candidates(
             volume=vol_hu,
             raw_volume=vol_hu,
             spacing=spacing_zyx,
         )
+        detector_backend = detector.last_backend_used
+        model_ver = "nndetection_v1" if detector_backend == "nndetection" else "heuristic_log_dog_v1"
 
         nodules_out: List[Dict[str, Any]] = []
         stored_nodules: List[Dict[str, Any]] = []
@@ -2766,7 +2793,7 @@ async def detect_nodules_v1(file: Optional[UploadFile] = File(None)):
                 "slice_index": iz,
                 "diameter_mm": round(diam_mm, 2),
                 "confidence_score": conf,
-                "model_version": "heuristic_log_dog_v1",
+                "model_version": model_ver,
                 "lobe": lobe,
                 "preliminary_label": "PRELIMINARY — requires clinician review",
             })
@@ -2810,6 +2837,7 @@ async def detect_nodules_v1(file: Optional[UploadFile] = File(None)):
             "nodule_count": len(nodules_out),
             "nodules": nodules_out,
             "processing_time_ms": elapsed_ms,
+            "detector_backend": detector_backend,
             "status": "PRELIMINARY — requires clinician review",
             "review_assignment": assignment,
             "disclaimer": RESEARCH_BANNER,

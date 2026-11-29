@@ -279,11 +279,48 @@ def dicom_to_processed_volume(dicom_dir: str | Path,
     return vol_windowed, metadata
 
 
+def load_mhd_series(mhd_path: str | Path) -> Tuple[np.ndarray,
+                                                  Tuple[float, float, float],
+                                                  dict]:
+    """Load a MetaImage (.mhd/.raw) volumetric CT series via SimpleITK.
+
+    Returns:
+        volume_hu:   (D, H, W) float32 array in Hounsfield Units
+        spacing_mm:  (dz, dy, dx) in mm
+        metadata:    dict with Origin, Spacing, SeriesInstanceUID, SliceCount
+    """
+    if sitk is None:
+        raise ImportError("SimpleITK is required to load .mhd MetaImage files.")
+    mhd_path = Path(mhd_path)
+    if not mhd_path.is_file():
+        raise FileNotFoundError(f"MetaImage header not found: {mhd_path}")
+
+    img = sitk.ReadImage(str(mhd_path))
+    volume_hu = sitk.GetArrayFromImage(img).astype(np.float32)
+    sp = img.GetSpacing()   # (dx, dy, dz)
+    origin = img.GetOrigin()  # (ox, oy, oz)
+    spacing_mm = (float(sp[2]), float(sp[1]), float(sp[0]))
+
+    metadata = {
+        "SeriesInstanceUID": mhd_path.stem,
+        "SliceCount": int(volume_hu.shape[0]),
+        "SliceThickness": spacing_mm[0],
+        "PixelSpacingRow": spacing_mm[1],
+        "PixelSpacingCol": spacing_mm[2],
+        "OriginXYZ": [float(origin[0]), float(origin[1]), float(origin[2])],
+    }
+    return volume_hu, spacing_mm, metadata
+
+
 class DICOMLoader:
-    """Class wrapper for DICOM volumetric loading and preprocessing."""
+    """Class wrapper for DICOM and MetaImage volumetric loading and preprocessing."""
     @staticmethod
     def load_series(dicom_dir: str | Path):
         return load_dicom_series(dicom_dir)
+
+    @staticmethod
+    def load_mhd(mhd_path: str | Path):
+        return load_mhd_series(mhd_path)
 
     @staticmethod
     def resample(volume_hu: np.ndarray, orig_spacing: Tuple[float, float, float], target_spacing: Tuple[float, float, float] = (1.0, 1.0, 1.0)):
