@@ -72,6 +72,10 @@ export function getApiBase(): string {
   return '/api/v2';
 }
 
+export function getApiV1Base(): string {
+  return getApiBase().replace(/\/api\/v2$/, '/api/v1');
+}
+
 export function getApiHeaders(extra: Record<string, string> = {}): Record<string, string> {
   const apiKey = getStoredApiKey();
   const headers: Record<string, string> = { ...extra };

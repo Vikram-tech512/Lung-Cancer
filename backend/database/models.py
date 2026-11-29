@@ -529,3 +529,16 @@ class LungRADSAssessment(Base):
     study = relationship("Study")
     lesion = relationship("Lesion")
     finalizer = relationship("User")
+
+
+# 29. ReviewAssignment — automated & manual radiologist task queue
+class ReviewAssignment(Base):
+    __tablename__ = "review_assignments"
+    id = Column(String(36), primary_key=True, default=gen_uuid)
+    study_id = Column(String(100), nullable=False, index=True)
+    assigned_reader = Column(String(255), nullable=False)
+    assigned_at = Column(DateTime, default=datetime.datetime.utcnow)
+    status = Column(String(50), default="PENDING_REVIEW")  # PENDING_REVIEW | IN_PROGRESS | COMPLETED
+    priority = Column(String(50), default="ROUTINE")       # ROUTINE | URGENT_REVIEW
+    escalated_at = Column(DateTime, nullable=True)
+    notes = Column(Text, nullable=True)

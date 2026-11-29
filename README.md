@@ -424,3 +424,29 @@ Pipeline verified end-to-end; model validation in progress.
 
 > [!NOTE]
 > All unit and integration tests verify code execution, input/output tensor shape compliance, and interface contracts. Model weights are experimental benchmark checkpoints awaiting full cross-validation before clinical promotion. Not for clinical decisions.
+
+---
+
+## End-to-End Nodule Detection Flow
+
+### 1. DICOM Upload & Sample Fallback
+- **Upload Endpoint**: `POST /api/v1/detect-nodules` accepts multipart/form-data containing a `.zip` archive of DICOM slices, a `.dcm` file, or a `.mhd`/`.raw` MetaImage archive (max 500 MB; uncalibrated 2D images are rejected with HTTP 400).
+- **UI Intake**: In `IntakePanel.tsx`, drag & drop or select `.zip`, `.dcm`, `.tar.gz`, or `.mhd` and click **Run Detection** (or **Run Quality Gate & Ingest**).
+- **Sample Data Fallback**: If no user DICOM archive is available, click **Load Example Scan** to load a verified volumetric CT series directly from `data/LUNA16/subset0` (`LUNA16_DATA_DIR`), or run the standalone smoke test:
+  ```bash
+  python scripts/smoke_test_detection.py
+  ```
+
+### 2. Nodule Overlay & Multi-Planar Navigation
+- Detected candidates include `series_instance_uid`, `sop_instance_uid`, `world_coords_mm` `[x, y, z]`, `pixel_coords` `[x, y]`, `slice_index`, `diameter_mm`, `confidence_score`, and `model_version`.
+- `CTViewerPanel.tsx` uses `frontend/src/utils/coordinateTransforms.ts` to render semi-transparent overlays on Axial, Coronal, and Sagittal slices, with a show/hide toggle, confidence threshold slider, and click-to-center finding list.
+
+### 3. Automated Task Assignment & Clinician Reporting
+- Every completed detection or pipeline run automatically assigns a review task to the least-loaded radiologist in `READER_POOL` (`REVIEW_ASSIGNMENTS` / `ReviewAssignment`).
+- Tasks pending longer than `REVIEW_ESCALATION_MINUTES` (default: 30 minutes) escalate to `URGENT_REVIEW`.
+- **Workstation Task Queue** (`WorkstationPanel.tsx`): Lists pending/in-progress cases via `GET /api/v2/task-queue` with **Claim & Open** and **Reassign** controls (`POST /api/v2/study/{study_id}/assign`).
+- **Structured Report & Sign-Off** (`VerdictPanel.tsx`): Radiologists can Accept/Reject individual findings (`POST /api/v2/findings/{nodule_id}/review`), assign a reader, select Lung-RADS v2022 category, sign off (`POST /api/v2/study/{study_id}/report/sign-off`), and export JSON or PDF (`GET /api/v2/study/{study_id}/report/pdf`).
+
+> [!IMPORTANT]
+> **RESEARCH USE ONLY — Investigational Prototype — Not Cleared for Standalone Diagnostic Decisions.**
+> All AI-generated nodule locations and risk scores are labeled `PRELIMINARY — requires clinician review` and require licensed clinician verification before any report is finalized.
