@@ -2794,6 +2794,7 @@ async def detect_nodules_v1(
                 "diameter_mm": round(diam_mm, 2),
                 "confidence_score": conf,
                 "model_version": model_ver,
+                "detector_backend": detector_backend,
                 "lobe": lobe,
                 "preliminary_label": "PRELIMINARY — requires clinician review",
             })

@@ -429,6 +429,15 @@ Pipeline verified end-to-end; model validation in progress.
 
 ## End-to-End Nodule Detection Flow
 
+```mermaid
+flowchart LR
+  A["DICOM .zip / Folder / LUNA16 .mhd"] --> B["POST /api/v1/detect-nodules + De-identification"]
+  B --> C["DetectionStage (nnDetection if installed, else LoG/DoG fallback)"]
+  C --> D["LungNoduleOverlay (coordinateTransforms.ts)"]
+  C --> E["auto_assign_review -> Task Queue"]
+  E --> F["VerdictPanel: Accept/Reject, Lung-RADS, Sign-Off & PDF"]
+```
+
 ### 1. DICOM Upload & Sample Fallback
 - **Upload Endpoint**: `POST /api/v1/detect-nodules` accepts multipart/form-data containing a `.zip` archive of DICOM slices, a `.dcm` file, or a `.mhd`/`.raw` MetaImage archive (max 500 MB; uncalibrated 2D images are rejected with HTTP 400).
 - **UI Intake**: In `IntakePanel.tsx`, drag & drop or select `.zip`, `.dcm`, `.tar.gz`, or `.mhd` and click **Run Detection** (or **Run Quality Gate & Ingest**).
@@ -437,7 +446,11 @@ Pipeline verified end-to-end; model validation in progress.
   python scripts/smoke_test_detection.py
   ```
 
-### 2. Nodule Overlay & Multi-Planar Navigation
+### 2. Detection Backend (nnDetection Adapter & Honest Fallback)
+- `DetectionStage` (`backend/pipeline/stages/detection.py`) includes `NnDetectionAdapter`, which checks for the `nndet` Python package and weights under `NNDET_MODEL_DIR` or `checkpoints_3d/nndet`.
+- When `nndet` or weights are absent, it logs the fallback and runs the heuristic multi-scale LoG/DoG detector (`"detector_backend": "heuristic_log_dog"`).
+
+### 3. Nodule Overlay & Multi-Planar Navigation
 - Detected candidates include `series_instance_uid`, `sop_instance_uid`, `world_coords_mm` `[x, y, z]`, `pixel_coords` `[x, y]`, `slice_index`, `diameter_mm`, `confidence_score`, and `model_version`.
 - `CTViewerPanel.tsx` uses `frontend/src/utils/coordinateTransforms.ts` to render semi-transparent overlays on Axial, Coronal, and Sagittal slices, with a show/hide toggle, confidence threshold slider, and click-to-center finding list.
 
