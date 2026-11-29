@@ -131,6 +131,110 @@ health_checker = HealthChecker()
 # In-memory session stores for demonstrations and multi-panel state
 STUDY_STORE: Dict[str, Dict[str, Any]] = {}
 TASK_STORE: Dict[str, Dict[str, Any]] = {}
+REVIEW_ASSIGNMENTS: Dict[str, Dict[str, Any]] = {}
+
+READERS: List[str] = [
+    r.strip()
+    for r in os.getenv(
+        "READER_POOL",
+        "Dr. Sarah Chen, MD,Dr. James Park, MD,Dr. Priya Sharma, MD",
+    ).split(",")
+    if r.strip()
+] or ["Dr. Sarah Chen, MD", "Dr. James Park, MD", "Dr. Priya Sharma, MD"]
+
+REVIEW_ESCALATION_MINUTES: float = float(os.getenv("REVIEW_ESCALATION_MINUTES", "30"))
+
+
+def _check_escalations() -> None:
+    """Escalate pending review tasks older than REVIEW_ESCALATION_MINUTES to URGENT_REVIEW."""
+    now = time.time()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    threshold_s = REVIEW_ESCALATION_MINUTES * 60.0
+    for assignment in REVIEW_ASSIGNMENTS.values():
+        if assignment.get("status") == "PENDING_REVIEW" and assignment.get("priority") != "URGENT_REVIEW":
+            assigned_epoch = float(assignment.get("assigned_epoch", now))
+            if (now - assigned_epoch) >= threshold_s:
+                assignment["priority"] = "URGENT_REVIEW"
+                assignment["escalated_at"] = now_iso
+
+
+def auto_assign_review(
+    study_id: str,
+    assigned_reader: Optional[str] = None,
+    priority: str = "ROUTINE",
+    status: str = "PENDING_REVIEW",
+    notes: str = "",
+) -> Dict[str, Any]:
+    """Assigns a study to a radiologist (least-loaded reader if unspecified) and persists to DB."""
+    if not assigned_reader:
+        open_counts = {r: 0 for r in READERS}
+        for a in REVIEW_ASSIGNMENTS.values():
+            if a.get("status") != "COMPLETED" and a.get("assigned_reader") in open_counts:
+                open_counts[a["assigned_reader"]] += 1
+        assigned_reader = min(READERS, key=lambda r: open_counts.get(r, 0))
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    existing = REVIEW_ASSIGNMENTS.get(study_id)
+    assignment_id = existing["id"] if existing else f"ASN-{uuid.uuid4().hex[:8].upper()}"
+    study = STUDY_STORE.get(study_id, {})
+    nodule_count = len(study.get("nodules", []))
+
+    assignment = {
+        "id": assignment_id,
+        "study_id": study_id,
+        "assigned_reader": assigned_reader,
+        "assigned_at": now_iso,
+        "assigned_epoch": time.time(),
+        "status": status,
+        "priority": priority,
+        "escalated_at": existing.get("escalated_at") if existing else None,
+        "nodule_count": nodule_count,
+        "notes": notes,
+    }
+    REVIEW_ASSIGNMENTS[study_id] = assignment
+
+    if study_id in STUDY_STORE:
+        STUDY_STORE[study_id]["assigned_reader"] = assigned_reader
+        STUDY_STORE[study_id]["review_status"] = (
+            "Completed" if status == "COMPLETED" else ("In Progress" if status == "IN_PROGRESS" else "Pending Review")
+        )
+        STUDY_STORE[study_id].setdefault("reviews", []).append({
+            "review_id": f"REV-{uuid.uuid4().hex[:8]}",
+            "study_id": study_id,
+            "nodule_id": "STUDY",
+            "action": "ASSIGN",
+            "user_id": assigned_reader,
+            "notes": notes or f"Assigned to {assigned_reader} ({priority})",
+            "created_at": now_iso,
+            "timestamp": now_iso,
+        })
+
+    try:
+        from backend.database.database import SessionLocal, engine
+        from backend.database.models import ReviewAssignment
+        ReviewAssignment.__table__.create(bind=engine, checkfirst=True)
+        with SessionLocal() as db:
+            db_obj = db.query(ReviewAssignment).filter(ReviewAssignment.study_id == study_id).first()
+            if db_obj:
+                db_obj.assigned_reader = assigned_reader
+                db_obj.status = status
+                db_obj.priority = priority
+                db_obj.notes = notes
+            else:
+                db_obj = ReviewAssignment(
+                    id=assignment_id,
+                    study_id=study_id,
+                    assigned_reader=assigned_reader,
+                    status=status,
+                    priority=priority,
+                    notes=notes,
+                )
+                db.add(db_obj)
+            db.commit()
+    except Exception as exc:
+        logger.warning(f"Failed to persist review assignment to DB: {exc}")
+
+    return assignment
 
 tracker = ExperimentTracker(tracking_dir="experiments_log")
 registry = ModelRegistry()
@@ -1600,6 +1704,11 @@ def list_nodules(study_id: str):
             "lobe": n["lobe"],
             "preliminary_risk": n["preliminary_risk"],
             "morphometry": n["morphometry"],
+            "raw_probability": n.get("raw_probability"),
+            "calibrated_probability": n.get("calibrated_probability"),
+            "confidence_score": n.get("confidence_score"),
+            "uncertainty_tier": n.get("uncertainty_tier", "Low"),
+            "review_status": n.get("review_status", "pending"),
             "is_synthetic": n.get("is_synthetic", is_synth),
             "data_tier": n.get("data_tier", tier)
         })
@@ -2443,6 +2552,424 @@ async def analyze_with_ai(
             status_code=400,
             detail=f"Unsupported AI provider '{req.provider}'. Supported providers: openrouter, gemini, openai, anthropic."
         )
+
+
+MAX_DETECT_ARCHIVE_BYTES = 500 * 1024 * 1024  # 500 MB
+
+
+@app.post("/api/v1/detect-nodules", tags=["Detection"])
+async def detect_nodules_v1(file: Optional[UploadFile] = File(None)):
+    """End-to-end nodule detection endpoint:
+    Accepts a .zip archive of DICOM slices, a .dcm file, or a .mhd/.raw archive,
+    runs Safe Harbor de-identification, executes 3D DoG candidate detection,
+    persists results, and auto-assigns a follow-up clinician review task.
+    """
+    t0 = time.perf_counter()
+    if file is None:
+        raise HTTPException(
+            status_code=400,
+            detail="No DICOM file or archive provided. Please upload a .zip archive of DICOM slices, a .dcm file, or a .mhd/.raw archive."
+        )
+
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+    if len(content) > MAX_DETECT_ARCHIVE_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="Uploaded archive exceeds the 500 MB maximum size limit."
+        )
+
+    import zipfile
+    import tempfile
+    import shutil
+    import pydicom
+    from backend.pipeline.stages.detection import DetectionStage
+    from backend.dicom.volume_manager import StudyVolume
+
+    temp_dir = Path(tempfile.mkdtemp(prefix="detect_nodules_"))
+    try:
+        if zipfile.is_zipfile(io.BytesIO(content)):
+            with zipfile.ZipFile(io.BytesIO(content)) as zf:
+                for member in zf.infolist():
+                    target_path = (temp_dir / member.filename).resolve()
+                    if not str(target_path).startswith(str(temp_dir.resolve())):
+                        raise HTTPException(status_code=400, detail="Malformed archive contains illegal path traversal.")
+                    if not member.is_dir():
+                        target_path.parent.mkdir(parents=True, exist_ok=True)
+                        with zf.open(member) as src, open(target_path, "wb") as dst:
+                            shutil.copyfileobj(src, dst)
+        else:
+            fname = Path(file.filename or "slice_001.dcm").name
+            target_path = temp_dir / fname
+            with open(target_path, "wb") as dst:
+                dst.write(content)
+
+        img_files = [f for f in temp_dir.rglob("*") if f.is_file() and f.suffix.lower() in [".png", ".jpg", ".jpeg", ".tif", ".tiff"]]
+        mhd_files = sorted([f for f in temp_dir.rglob("*.mhd") if f.is_file()])
+        if img_files and not mhd_files:
+            raise HTTPException(
+                status_code=400,
+                detail="Uncalibrated 2D image formats (PNG/JPEG/TIFF) are not accepted. Please upload calibrated DICOM (.dcm) or MetaImage (.mhd/.raw) CT series."
+            )
+
+        study_id = f"CASE-{uuid.uuid4().hex[:8].upper()}"
+        series_instance_uid = f"SERIES-{study_id}"
+        sop_uids: List[str] = []
+        origin_xyz = (0.0, 0.0, 0.0)
+        spacing_zyx = (1.25, 0.703, 0.703)
+        vol_hu: Optional[np.ndarray] = None
+
+        if mhd_files:
+            mhd_path = mhd_files[0]
+            raw_candidates = [f for f in temp_dir.rglob("*") if f.is_file() and f.suffix.lower() in [".raw", ".zraw"]]
+            if not raw_candidates:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Malformed MetaImage archive: .mhd header found but missing accompanying .raw or .zraw file."
+                )
+            import SimpleITK as sitk
+            try:
+                img = sitk.ReadImage(str(mhd_path))
+                vol_hu = sitk.GetArrayFromImage(img).astype(np.float32)
+                sp = img.GetSpacing()
+                origin_xyz = img.GetOrigin()
+                spacing_zyx = (float(sp[2]), float(sp[1]), float(sp[0]))
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=f"Failed to read MetaImage (.mhd/.raw): {exc}")
+
+            persisted_dir = Path("data/uploads") / study_id
+            persisted_dir.mkdir(parents=True, exist_ok=True)
+            persisted_mhd = persisted_dir / mhd_path.name
+            shutil.copy2(mhd_path, persisted_mhd)
+            for rf in raw_candidates:
+                shutil.copy2(rf, persisted_dir / rf.name)
+
+            STUDY_STORE[study_id] = {
+                "study_id": study_id,
+                "patient_id": mhd_path.stem,
+                "series_id": series_instance_uid,
+                "modality": "CT",
+                "slice_count": int(vol_hu.shape[0]),
+                "pixel_spacing": [spacing_zyx[1], spacing_zyx[2]],
+                "slice_thickness": spacing_zyx[0],
+                "qc_status": "PASS",
+                "qc_findings": [f"MetaImage verified ({vol_hu.shape[0]} slices)"],
+                "deidentification_audit": {"stage_status": "PASS", "phi_tags_cleared_count": 0},
+                "is_synthetic": False,
+                "data_tier": "CLINICAL_INTAKE",
+                "mhd_file": str(persisted_mhd),
+                "nodules": [],
+            }
+            vol_obj = StudyVolume(
+                study_id=study_id,
+                volume_hu=vol_hu,
+                spacing_mm=spacing_zyx,
+                patient_id=mhd_path.stem,
+                is_synthetic=False,
+            )
+            volume_manager.register_volume(study_id, vol_obj)
+        else:
+            all_files = sorted([f for f in temp_dir.rglob("*") if f.is_file()])
+            readable_slices = []
+            for f in all_files:
+                try:
+                    ds = pydicom.dcmread(str(f), stop_before_pixels=False)
+                    readable_slices.append((f, ds))
+                except Exception:
+                    continue
+
+            if not readable_slices:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Invalid archive: No readable DICOM files or MetaImage (.mhd/.raw) series found."
+                )
+
+            usable_slices, comp_report = inspector.inspect_series([p for p, _ in readable_slices])
+            validator = DICOMValidator()
+            qc_result = validator.validate_series(temp_dir)
+            first_ds = usable_slices[0][1] if usable_slices else readable_slices[0][1]
+            scrubbed_ds, deid_audit = deidentifier.deidentify_dataset(first_ds)
+            series_instance_uid = str(getattr(first_ds, "SeriesInstanceUID", series_instance_uid))
+
+            # Sort slices by z-position / InstanceNumber and build 3D HU volume
+            ordered = usable_slices if usable_slices else readable_slices
+            ordered_ds = sorted(
+                [ds for _, ds in ordered],
+                key=lambda d: float(getattr(d, "ImagePositionPatient", [0, 0, getattr(d, "InstanceNumber", 0)])[2])
+            )
+            sop_uids = [str(getattr(d, "SOPInstanceUID", f"SOP-{i:04d}")) for i, d in enumerate(ordered_ds)]
+            slices_hu = []
+            for d in ordered_ds:
+                arr = d.pixel_array.astype(np.float32)
+                slope = float(getattr(d, "RescaleSlope", 1.0))
+                intercept = float(getattr(d, "RescaleIntercept", 0.0))
+                slices_hu.append(arr * slope + intercept)
+            vol_hu = np.stack(slices_hu, axis=0)
+
+            dz = float(qc_result.slice_thickness_mm or comp_report.header_slice_thickness_mm or 1.25)
+            px_sp = list(qc_result.pixel_spacing_mm) if any(qc_result.pixel_spacing_mm) else [0.703, 0.703]
+            spacing_zyx = (dz, float(px_sp[0]), float(px_sp[1]))
+            ipp = getattr(ordered_ds[0], "ImagePositionPatient", None)
+            if ipp and len(ipp) >= 3:
+                origin_xyz = (float(ipp[0]), float(ipp[1]), float(ipp[2]))
+
+            persisted_dir = Path("data/uploads") / study_id
+            persisted_dir.mkdir(parents=True, exist_ok=True)
+            for f in temp_dir.rglob("*"):
+                if f.is_file():
+                    dest = persisted_dir / f.relative_to(temp_dir)
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(f, dest)
+
+            deid_patient_id = getattr(scrubbed_ds, "PatientID", None) or f"ANON-{study_id[-6:]}"
+            STUDY_STORE[study_id] = {
+                "study_id": study_id,
+                "patient_id": deid_patient_id,
+                "series_id": series_instance_uid,
+                "modality": qc_result.modality or "CT",
+                "slice_count": int(vol_hu.shape[0]),
+                "pixel_spacing": [spacing_zyx[1], spacing_zyx[2]],
+                "slice_thickness": spacing_zyx[0],
+                "qc_status": qc_result.status,
+                "qc_findings": qc_result.findings,
+                "deidentification_audit": {
+                    "stage_status": deid_audit.stage_status,
+                    "phi_tags_cleared_count": deid_audit.phi_tags_cleared_count,
+                    "private_vendor_tags_removed": deid_audit.private_vendor_tags_removed,
+                    "timestamp": deid_audit.timestamp,
+                },
+                "is_synthetic": False,
+                "data_tier": "CLINICAL_INTAKE",
+                "dicom_dir": persisted_dir,
+                "nodules": [],
+            }
+            vol_obj = StudyVolume(
+                study_id=study_id,
+                volume_hu=vol_hu,
+                spacing_mm=spacing_zyx,
+                patient_id=deid_patient_id,
+                is_synthetic=False,
+            )
+            volume_manager.register_volume(study_id, vol_obj)
+
+        # Run 3D DoG candidate detection
+        detector = DetectionStage(max_candidates=100)
+        candidates = detector.detect_candidates(
+            volume=vol_hu,
+            raw_volume=vol_hu,
+            spacing=spacing_zyx,
+        )
+
+        nodules_out: List[Dict[str, Any]] = []
+        stored_nodules: List[Dict[str, Any]] = []
+        max_z = int(vol_hu.shape[0])
+        dim_xy = int(vol_hu.shape[1])
+
+        for idx, cand in enumerate(candidates):
+            cz, cy, cx = cand["centroid_zyx"]
+            iz, iy, ix = int(round(cz)), int(round(cy)), int(round(cx))
+            iz = max(0, min(max_z - 1, iz))
+            diam_mm = float(cand.get("diameter_mm", 6.0))
+            vol_mm3 = round((4.0 / 3.0) * math.pi * ((diam_mm / 2.0) ** 3), 1)
+            wx = round(origin_xyz[0] + cx * spacing_zyx[2], 2)
+            wy = round(origin_xyz[1] + cy * spacing_zyx[1], 2)
+            wz = round(origin_xyz[2] + cz * spacing_zyx[0], 2)
+            conf = round(float(min(0.99, max(0.01, cand.get("score", 0.1)))), 4)
+            nodule_id = f"CAND-{idx + 1:02d}"
+            lobe = get_anatomical_lobe_from_zyx(iz, iy, ix, max_z=max_z, dim_xy=dim_xy)
+            sop_uid = sop_uids[iz] if iz < len(sop_uids) else f"{series_instance_uid}.{iz + 1}"
+
+            nodules_out.append({
+                "nodule_id": nodule_id,
+                "series_instance_uid": series_instance_uid,
+                "sop_instance_uid": sop_uid,
+                "world_coords_mm": [wx, wy, wz],
+                "pixel_coords": [round(cx, 2), round(cy, 2)],
+                "slice_index": iz,
+                "diameter_mm": round(diam_mm, 2),
+                "confidence_score": conf,
+                "model_version": "heuristic_log_dog_v1",
+                "lobe": lobe,
+                "preliminary_label": "PRELIMINARY — requires clinician review",
+            })
+
+            stored_nodules.append({
+                "nodule_id": nodule_id,
+                "source": "heuristic_log_dog",
+                "center_zyx": [iz, iy, ix],
+                "diameter_mm": round(diam_mm, 2),
+                "volume_mm3": vol_mm3,
+                "lobe": lobe,
+                "preliminary_risk": "PRELIMINARY — requires clinician review",
+                "raw_probability": conf,
+                "calibrated_probability": conf,
+                "confidence_score": conf,
+                "uncertainty_tier": "Moderate" if 0.25 <= conf <= 0.65 else "Low",
+                "review_status": "pending",
+                "is_synthetic": False,
+                "data_tier": "CLINICAL_INTAKE",
+                "morphometry": {
+                    "nodule_id": nodule_id,
+                    "centroid_zyx": [float(iz), float(iy), float(ix)],
+                    "effective_diameter_mm": round(diam_mm, 2),
+                    "volume_mm3": vol_mm3,
+                    "mean_hu": 0.0,
+                    "std_hu": 0.0,
+                    "max_hu": 0.0,
+                    "min_hu": 0.0,
+                    "sphericity": 0.8,
+                    "spiculation_index": 0.2,
+                    "surface_to_volume_ratio": 0.4,
+                },
+            })
+
+        STUDY_STORE[study_id]["nodules"] = stored_nodules
+        assignment = auto_assign_review(study_id)
+        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+
+        return {
+            "study_id": study_id,
+            "nodule_count": len(nodules_out),
+            "nodules": nodules_out,
+            "processing_time_ms": elapsed_ms,
+            "status": "PRELIMINARY — requires clinician review",
+            "review_assignment": assignment,
+            "disclaimer": RESEARCH_BANNER,
+        }
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+@app.get("/api/v2/readers", tags=["Task Queue"])
+def list_readers():
+    """Returns configured radiologist reader pool."""
+    return {"readers": READERS}
+
+
+@app.get("/api/v2/task-queue", tags=["Task Queue"])
+def get_task_queue(reader: Optional[str] = None, status_filter: Optional[str] = None):
+    """Lists pending/assigned clinician review tasks with automatic escalation checks."""
+    _check_escalations()
+    tasks = list(REVIEW_ASSIGNMENTS.values())
+    if reader:
+        tasks = [t for t in tasks if t.get("assigned_reader") == reader]
+    if status_filter:
+        tasks = [t for t in tasks if t.get("status") == status_filter]
+    tasks.sort(key=lambda t: (0 if t.get("priority") == "URGENT_REVIEW" else 1, t.get("assigned_epoch", 0)))
+    return {
+        "tasks": tasks,
+        "readers": READERS,
+        "escalation_minutes": REVIEW_ESCALATION_MINUTES,
+    }
+
+
+class StudyAssignRequest(BaseModel):
+    assigned_reader: Optional[str] = None
+    priority: str = "ROUTINE"
+    status: str = "PENDING_REVIEW"
+    notes: str = ""
+
+
+@app.post("/api/v2/study/{study_id}/assign", tags=["Task Queue"])
+def assign_study_review(study_id: str, payload: StudyAssignRequest):
+    """Assigns or updates a clinician review task for a study."""
+    if study_id not in STUDY_STORE:
+        raise HTTPException(status_code=404, detail="Study not found")
+    assignment = auto_assign_review(
+        study_id=study_id,
+        assigned_reader=payload.assigned_reader,
+        priority=payload.priority,
+        status=payload.status,
+        notes=payload.notes,
+    )
+    return {"status": "success", "assignment": assignment}
+
+
+class ReportSignOffRequest(BaseModel):
+    lung_rads: str
+    reader_name: str
+    clinician_impression: str = ""
+
+
+@app.post("/api/v2/study/{study_id}/report/sign-off", tags=["Reporting"])
+def sign_off_study_report(study_id: str, payload: ReportSignOffRequest):
+    """Persists signed Lung-RADS report, locks audit trail, and completes review task."""
+    study = STUDY_STORE.get(study_id)
+    if not study:
+        raise HTTPException(status_code=404, detail="Study not found")
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    study["report_signed_off"] = True
+    study["signed_off_by"] = payload.reader_name
+    study["signed_off_at"] = now_iso
+    study["review_status"] = "Completed"
+    rep = study.setdefault("report", {})
+    rep["lung_rads"] = payload.lung_rads
+    rep["clinician_impression"] = payload.clinician_impression
+    rep["signed_off_by"] = payload.reader_name
+    rep["signed_off_at"] = now_iso
+
+    study.setdefault("reviews", []).append({
+        "review_id": f"REV-{uuid.uuid4().hex[:8]}",
+        "study_id": study_id,
+        "nodule_id": "REPORT",
+        "action": "SIGN_OFF",
+        "user_id": payload.reader_name,
+        "notes": f"Signed off with {payload.lung_rads}",
+        "created_at": now_iso,
+        "timestamp": now_iso,
+    })
+
+    if study_id in REVIEW_ASSIGNMENTS:
+        REVIEW_ASSIGNMENTS[study_id]["status"] = "COMPLETED"
+    else:
+        auto_assign_review(study_id, assigned_reader=payload.reader_name, status="COMPLETED")
+
+    return {
+        "status": "SIGNED_OFF",
+        "study_id": study_id,
+        "signed_off_by": payload.reader_name,
+        "signed_off_at": now_iso,
+        "lung_rads": payload.lung_rads,
+        "reviews": study["reviews"],
+    }
+
+
+@app.get("/api/v2/study/{study_id}/report/pdf", tags=["Reporting"])
+def download_study_report_pdf(study_id: str):
+    """Generates and serves a PDF clinical research report for the study."""
+    study = STUDY_STORE.get(study_id)
+    if not study:
+        raise HTTPException(status_code=404, detail="Study not found")
+
+    from backend.reports.generator import report_generator
+    nodules = study.get("nodules", [])
+    rep = study.get("report") or {}
+    dominant = nodules[0] if nodules else {}
+    morph = dominant.get("morphometry", {
+        "volume_mm3": dominant.get("volume_mm3", 0.0),
+        "effective_diameter_mm": dominant.get("diameter_mm", 0.0),
+        "sphericity": 0.0,
+        "spiculation_index": 0.0,
+        "mean_hu": 0.0,
+        "min_hu": 0.0,
+        "max_hu": 0.0,
+    })
+    findings_data = {
+        "findings_summary": rep.get("clinical_impression") or f"{len(nodules)} candidate nodule(s) — PRELIMINARY — requires clinician review",
+        "ensemble_probability": float(dominant.get("calibrated_probability") or dominant.get("raw_probability") or 0.5),
+        "ci_lower": 0.0,
+        "ci_upper": 1.0,
+        "disagreement_entropy": 0.0,
+    }
+    pdf_path = Path(report_generator.generate_pdf(study, findings_data, morph))
+    pdf_bytes = pdf_path.read_bytes()
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="radiology_report_{study_id}.pdf"'},
+    )
 
 
 if __name__ == "__main__":

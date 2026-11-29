@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { API_BASE } from '../services/api';
+import { API_BASE, getApiBase, getApiHeaders } from '../services/api';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 
@@ -29,6 +29,48 @@ export const WorkstationPanel: React.FC<WorkstationPanelProps> = ({ onSelectStud
 
   const [exampleLoading, setExampleLoading] = useState(false);
   const [exampleMessage, setExampleMessage] = useState<string | null>(null);
+  const [taskQueue, setTaskQueue] = useState<Array<{
+    id: string;
+    study_id: string;
+    assigned_reader: string;
+    assigned_at: string;
+    status: string;
+    priority: string;
+    nodule_count: number;
+  }>>([]);
+  const [readers, setReaders] = useState<string[]>([
+    'Dr. Sarah Chen, MD',
+    'Dr. James Park, MD',
+    'Dr. Priya Sharma, MD',
+  ]);
+
+  const loadTaskQueue = () => {
+    const base = getApiBase();
+    fetch(`${base}/task-queue`, { headers: getApiHeaders() })
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (data) {
+          if (Array.isArray(data.tasks)) setTaskQueue(data.tasks);
+          if (Array.isArray(data.readers) && data.readers.length > 0) setReaders(data.readers);
+        }
+      })
+      .catch(() => {});
+  };
+
+  const handleAssignTask = async (studyId: string, reader: string, status: string = 'IN_PROGRESS') => {
+    const base = getApiBase();
+    try {
+      const res = await fetch(`${base}/study/${encodeURIComponent(studyId)}/assign`, {
+        method: 'POST',
+        headers: getApiHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ assigned_reader: reader, status }),
+      });
+      if (res.ok) {
+        loadTaskQueue();
+        loadCases();
+      }
+    } catch {}
+  };
 
   const loadCases = () => {
     fetch(`${API_BASE}/cases`)
@@ -47,6 +89,7 @@ export const WorkstationPanel: React.FC<WorkstationPanelProps> = ({ onSelectStud
 
   useEffect(() => {
     loadCases();
+    loadTaskQueue();
   }, []);
 
   const handleLoadExampleScan = async () => {
@@ -176,6 +219,61 @@ export const WorkstationPanel: React.FC<WorkstationPanelProps> = ({ onSelectStud
           </> : <div role="status" style={{ color: 'var(--text-muted)' }}>Not available</div>}
           <div style={{ marginTop: 'auto', color: 'var(--text-muted)', fontSize: '11px' }}>Triage and workload curves: Not available. No validated operating point is configured.</div>
         </aside>
+      </div>
+
+      {/* Radiologist Task Queue */}
+      <div style={{ border: '1px solid var(--border)', background: 'var(--bg-panel)', padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: '8px' }} aria-label="Radiologist Task Queue">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <h3 style={{ margin: 0, fontSize: '13px', fontWeight: 600 }}>Clinician Review Task Queue ({taskQueue.length})</h3>
+          <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Auto-assigned on detection · PRELIMINARY findings require clinician verification</span>
+        </div>
+        {taskQueue.length === 0 ? (
+          <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>No pending review tasks queued.</div>
+        ) : (
+          <table aria-label="Task queue table" style={{ width: '100%', fontSize: '12px', borderCollapse: 'collapse' }}>
+            <thead>
+              <tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border)', color: 'var(--text-muted)' }}>
+                <th style={{ padding: '4px 6px' }}>Study ID</th>
+                <th style={{ padding: '4px 6px' }}>Priority</th>
+                <th style={{ padding: '4px 6px' }}>Assigned Reader</th>
+                <th style={{ padding: '4px 6px' }}>Status</th>
+                <th style={{ padding: '4px 6px' }}>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {taskQueue.map(t => (
+                <tr key={t.id} style={{ borderBottom: '1px solid var(--border)' }}>
+                  <td style={{ padding: '6px', fontFamily: 'var(--font-mono)' }}>{t.study_id}</td>
+                  <td style={{ padding: '6px' }}>
+                    <Badge variant={t.priority === 'URGENT_REVIEW' ? 'danger' : 'neutral'}>{t.priority}</Badge>
+                  </td>
+                  <td style={{ padding: '6px' }}>{t.assigned_reader}</td>
+                  <td style={{ padding: '6px' }}>{t.status}</td>
+                  <td style={{ padding: '6px', display: 'flex', gap: '6px', alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleAssignTask(t.study_id, t.assigned_reader, 'IN_PROGRESS');
+                        onSelectStudy?.(t.study_id);
+                      }}
+                      style={{ padding: '3px 8px', fontSize: '11px', border: '1px solid var(--border)', background: 'var(--bg-surface)', color: 'var(--text-main)', cursor: 'pointer' }}
+                    >
+                      Claim &amp; Open
+                    </button>
+                    <select
+                      aria-label={`Reassign ${t.study_id}`}
+                      value={t.assigned_reader}
+                      onChange={e => handleAssignTask(t.study_id, e.target.value, 'PENDING_REVIEW')}
+                      style={{ padding: '3px 6px', fontSize: '11px', border: '1px solid var(--border)', background: 'var(--bg-hover)', color: 'var(--text-main)' }}
+                    >
+                      {readers.map(r => <option key={r} value={r}>{r}</option>)}
+                    </select>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
     </section>
   );

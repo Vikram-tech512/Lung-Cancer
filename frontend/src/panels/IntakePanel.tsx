@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Upload, CheckCircle2, AlertTriangle, XCircle, Shield, FileText, ArrowRight, Loader2, HardDrive, RefreshCw, Database, Sparkles } from 'lucide-react';
-import { API_BASE, getApiBase, getApiHeaders } from '../services/api';
+import { API_BASE, getApiBase, getApiV1Base, getApiHeaders } from '../services/api';
 import { Badge } from '../components/ui/Badge';
 import { Panel } from '../components/ui/Panel';
 
@@ -43,6 +43,14 @@ export const IntakePanel: React.FC<IntakePanelProps> = ({ onStudyLoaded }) => {
   const [exampleList, setExampleList] = useState<Array<{ filename: string; seriesuid: string; subset: string; split?: string }>>([]);
   const [selectedExample, setSelectedExample] = useState<string>('');
   const [isLimitExceeded, setIsLimitExceeded] = useState<boolean>(false);
+  const [isDetecting, setIsDetecting] = useState<boolean>(false);
+  const [detectResult, setDetectResult] = useState<{
+    study_id: string;
+    nodule_count: number;
+    processing_time_ms: number;
+    status: string;
+    review_assignment?: { assigned_reader?: string; priority?: string };
+  } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -156,6 +164,46 @@ export const IntakePanel: React.FC<IntakePanelProps> = ({ onStudyLoaded }) => {
       setErrorMsg(err.message || 'An error occurred during DICOM upload.');
     } finally {
       setIsUploading(false);
+    }
+  };
+
+  const handleRunDetection = async () => {
+    if (!file) return;
+    setIsDetecting(true);
+    setErrorMsg(null);
+    setIsLimitExceeded(false);
+    setDetectResult(null);
+
+    const formData = new FormData();
+    formData.append('file', file);
+
+    try {
+      const v1Base = getApiV1Base();
+      const headers = getApiHeaders();
+      const response = await fetch(`${v1Base}/detect-nodules`, {
+        method: 'POST',
+        headers,
+        body: formData,
+      });
+
+      if (!response.ok) {
+        if (response.status === 413) {
+          setIsLimitExceeded(true);
+          throw new Error('Upload limit exceeded (HTTP 413). Please use "Load Example Scan" to load verified research CT volumes directly.');
+        }
+        const errData = await response.json().catch(() => null);
+        throw new Error(errData?.detail || `Detection failed with HTTP ${response.status}`);
+      }
+
+      const data = await response.json();
+      setDetectResult(data);
+      if (data.study_id) {
+        onStudyLoaded(data.study_id);
+      }
+    } catch (err: any) {
+      setErrorMsg(err.message || 'An error occurred during nodule detection.');
+    } finally {
+      setIsDetecting(false);
     }
   };
 
@@ -273,13 +321,13 @@ export const IntakePanel: React.FC<IntakePanelProps> = ({ onStudyLoaded }) => {
               transition: 'border-color 0.2s',
             }}
           >
-            <input
-              type="file"
-              ref={fileInputRef}
-              onChange={handleFileSelect}
-              accept=".zip,.dcm,.tar.gz"
-              style={{ display: 'none' }}
-            />
+              <input
+                type="file"
+                ref={fileInputRef}
+                onChange={handleFileSelect}
+                accept=".zip,.dcm,.tar.gz,.mhd"
+                style={{ display: 'none' }}
+              />
             <Upload size={32} color="var(--accent)" />
             <div>
               <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-main)' }}>
@@ -295,26 +343,48 @@ export const IntakePanel: React.FC<IntakePanelProps> = ({ onStudyLoaded }) => {
             <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
               DICOM header de-identification is applied before any volumetric cache is generated.
             </div>
-            <button
-              onClick={handleUpload}
-              disabled={!file || isUploading}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '8px 18px',
-                borderRadius: 'var(--radius)',
-                border: 'none',
-                background: !file || isUploading ? 'var(--border)' : 'var(--accent)',
-                color: '#ffffff',
-                fontWeight: 600,
-                fontSize: '13px',
-                cursor: !file || isUploading ? 'not-allowed' : 'pointer',
-              }}
-            >
-              {isUploading ? <Loader2 size={16} className="animate-spin" /> : <Shield size={16} />}
-              {isUploading ? 'Validating DICOM Series…' : 'Run Quality Gate & Ingest'}
-            </button>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                onClick={handleUpload}
+                disabled={!file || isUploading || isDetecting}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  padding: '8px 18px',
+                  borderRadius: 'var(--radius)',
+                  border: '1px solid var(--border)',
+                  background: !file || isUploading || isDetecting ? 'var(--border)' : 'var(--bg-surface)',
+                  color: !file || isUploading || isDetecting ? '#ffffff' : 'var(--text-main)',
+                  fontWeight: 600,
+                  fontSize: '13px',
+                  cursor: !file || isUploading || isDetecting ? 'not-allowed' : 'pointer',
+                }}
+              >
+                {isUploading ? <Loader2 size={16} className="animate-spin" /> : <Shield size={16} />}
+                {isUploading ? 'Validating DICOM Series…' : 'Run Quality Gate & Ingest'}
+              </button>
+              <button
+                onClick={handleRunDetection}
+                disabled={!file || isDetecting || isUploading}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  padding: '8px 18px',
+                  borderRadius: 'var(--radius)',
+                  border: 'none',
+                  background: !file || isDetecting || isUploading ? 'var(--border)' : 'var(--accent)',
+                  color: '#ffffff',
+                  fontWeight: 600,
+                  fontSize: '13px',
+                  cursor: !file || isDetecting || isUploading ? 'not-allowed' : 'pointer',
+                }}
+              >
+                {isDetecting ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
+                {isDetecting ? 'Running Nodule Detection…' : 'Run Detection'}
+              </button>
+            </div>
           </div>
 
           {errorMsg && (
@@ -360,6 +430,47 @@ export const IntakePanel: React.FC<IntakePanelProps> = ({ onStudyLoaded }) => {
           )}
         </div>
       </Panel>
+
+      {/* Quick Detection Result Summary */}
+      {detectResult && (
+        <Panel>
+          <div style={{ padding: '16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+                <Badge variant="warning">{detectResult.status}</Badge>
+                <span style={{ fontWeight: 700, fontSize: '14px' }}>
+                  Detected {detectResult.nodule_count} Candidate Nodule(s) in {detectResult.processing_time_ms} ms
+                </span>
+              </div>
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                Study ID: <span style={{ fontFamily: 'var(--font-mono)' }}>{detectResult.study_id}</span>
+                {detectResult.review_assignment?.assigned_reader && (
+                  <> · Auto-assigned to <strong>{detectResult.review_assignment.assigned_reader}</strong></>
+                )}
+              </div>
+            </div>
+            <button
+              onClick={() => onStudyLoaded(detectResult.study_id)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '8px 14px',
+                borderRadius: 'var(--radius)',
+                border: 'none',
+                background: 'var(--accent)',
+                color: '#ffffff',
+                fontWeight: 600,
+                fontSize: '13px',
+                cursor: 'pointer',
+              }}
+            >
+              <span>Inspect in CT Viewer</span>
+              <ArrowRight size={14} />
+            </button>
+          </div>
+        </Panel>
+      )}
 
       {/* QC Results & Scanner Compatibility Display */}
       {result && (

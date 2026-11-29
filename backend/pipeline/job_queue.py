@@ -515,6 +515,12 @@ class JobQueueManager:
             self._notify_subscribers(job)
             log.info("triage_completed", study_id=job.study_id, nodules=len(classified_findings), wall_ms=usage_dict["total_wall_time_ms"])
 
+        try:
+            from backend.api.service import auto_assign_review
+            auto_assign_review(job.study_id)
+        except Exception as exc:
+            log.warning("auto_assign_review_failed", study_id=job.study_id, error=str(exc))
+
     def _execute_full_mode_stages(
         self,
         job: PipelineJob,

@@ -42,6 +42,7 @@ class AuditAction(str, enum.Enum):
     SEGMENT = "segment"
     TRAIN = "train"
     DOWNLOAD = "download"
+    ASSIGN = "assign"
 
 
 # ─── Users ────────────────────────────────────────────
@@ -145,3 +146,16 @@ class AuditLog(Base):
     created_at = Column(DateTime, default=_utcnow)
 
     user = relationship("User", back_populates="audits")
+
+
+# ─── Review Assignments ───────────────────────────────
+class ReviewAssignment(Base):
+    __tablename__ = "review_assignments"
+
+    id = Column(String(36), primary_key=True, default=_uuid)
+    study_id = Column(String(100), nullable=False, index=True)
+    assigned_reader = Column(String(255), nullable=False)
+    assigned_at = Column(DateTime, default=_utcnow)
+    status = Column(String(50), default="PENDING_REVIEW")  # PENDING_REVIEW | IN_PROGRESS | COMPLETED
+    priority = Column(String(50), default="ROUTINE")       # ROUTINE | URGENT_REVIEW
+    escalated_at = Column(DateTime, nullable=True)

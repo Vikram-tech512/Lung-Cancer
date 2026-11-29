@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { FileText, Download, Printer, CheckCircle2, ShieldAlert, AlertTriangle, UserCheck, Lock, ArrowLeft, Info, Check } from 'lucide-react';
-import { API_BASE } from '../services/api';
+import { FileText, Download, Printer, CheckCircle2, ShieldAlert, AlertTriangle, UserCheck, Lock, ArrowLeft, Info, Check, X } from 'lucide-react';
+import { API_BASE, getApiBase, getApiHeaders } from '../services/api';
 import { Panel } from '../components/ui/Panel';
 import { Badge } from '../components/ui/Badge';
 
@@ -25,9 +25,27 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({ noduleId, studyId = 
   const [assignedLungRads, setAssignedLungRads] = useState<string>('Lung-RADS 4A (Suspicious)');
   const [clinicianImpression, setClinicianImpression] = useState<string>('');
   const [readerName, setReaderName] = useState<string>('Dr. Sarah Chen, MD');
+  const [availableReaders, setAvailableReaders] = useState<string[]>([
+    'Dr. Sarah Chen, MD',
+    'Dr. James Park, MD',
+    'Dr. Priya Sharma, MD',
+  ]);
+  const [assignmentStatus, setAssignmentStatus] = useState<string | null>(null);
   const [isSignedOff, setIsSignedOff] = useState<boolean>(false);
   const [signedTimestamp, setSignedTimestamp] = useState<string | null>(null);
   const [auditLog, setAuditLog] = useState<Array<{ timestamp: string; action: string; user: string }>>([]);
+
+  useEffect(() => {
+    const base = getApiBase();
+    fetch(`${base}/readers`, { headers: getApiHeaders() })
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (data && Array.isArray(data.readers) && data.readers.length > 0) {
+          setAvailableReaders(data.readers);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!studyId || studyId === 'Not available') {
@@ -36,8 +54,9 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({ noduleId, studyId = 
       return;
     }
 
+    const base = getApiBase();
     setLoading(true);
-    fetch(`${API_BASE}/nodules/${encodeURIComponent(studyId)}`)
+    fetch(`${base}/nodules/${encodeURIComponent(studyId)}`, { headers: getApiHeaders() })
       .then(r => r.ok ? r.json() : null)
       .then(data => {
         if (data && Array.isArray(data.nodules) && data.nodules.length > 0) {
@@ -46,7 +65,7 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({ noduleId, studyId = 
             lobe: n.lobe || 'Right Upper Lobe (RUL)',
             diameter_mm: n.diameter_mm || 12.0,
             volume_mm3: n.volume_mm3 || Math.round((4 / 3) * Math.PI * Math.pow((n.diameter_mm || 12.0) / 2, 3)),
-            calibrated_probability: n.calibrated_probability ?? n.raw_probability ?? 0.62,
+            calibrated_probability: n.calibrated_probability ?? n.raw_probability ?? n.confidence_score ?? 0.62,
             uncertainty_tier: n.uncertainty_tier || 'Low',
             review_status: n.review_status || 'pending',
           }));
@@ -54,7 +73,7 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({ noduleId, studyId = 
 
           const dominant = mapped[0];
           setClinicianImpression(
-            `Identified ${mapped.length} pulmonary candidate nodule(s). Dominant lesion located in ${dominant.lobe} measuring ${dominant.diameter_mm} mm with calibrated malignancy probability of ${(dominant.calibrated_probability * 100).toFixed(1)}%. Recommendation: 3-month follow-up LDCT or tissue sampling per multidisciplinary thoracic oncology review.`
+            `Identified ${mapped.length} pulmonary candidate nodule(s) (PRELIMINARY — requires clinician review). Dominant lesion located in ${dominant.lobe} measuring ${dominant.diameter_mm} mm with calibrated probability of ${(dominant.calibrated_probability * 100).toFixed(1)}%. Recommendation: 3-month follow-up LDCT or tissue sampling per multidisciplinary thoracic oncology review.`
           );
         } else {
           setFindings([]);
@@ -65,13 +84,13 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({ noduleId, studyId = 
       .finally(() => setLoading(false));
 
     // Fetch review audit logs
-    fetch(`${API_BASE}/study/${encodeURIComponent(studyId)}/reviews`)
+    fetch(`${base}/study/${encodeURIComponent(studyId)}/reviews`, { headers: getApiHeaders() })
       .then(r => r.ok ? r.json() : null)
       .then(logs => {
         if (logs && Array.isArray(logs.reviews)) {
           setAuditLog(logs.reviews.map((l: any) => ({
-            timestamp: l.created_at || new Date().toISOString(),
-            action: `Finding ${l.nodule_id}: ${l.action.toUpperCase()}${l.adjusted_diameter_mm ? ` (Adjusted to ${l.adjusted_diameter_mm}mm)` : ''}${l.notes ? ` — "${l.notes}"` : ''}`,
+            timestamp: l.created_at || l.timestamp || new Date().toISOString(),
+            action: `Finding ${l.nodule_id}: ${(l.action || '').toUpperCase()}${l.adjusted_diameter_mm ? ` (Adjusted to ${l.adjusted_diameter_mm}mm)` : ''}${l.notes ? ` — "${l.notes}"` : ''}`,
             user: l.user_id || 'Clinician',
           })));
         }
@@ -79,8 +98,94 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({ noduleId, studyId = 
       .catch(() => {});
   }, [studyId]);
 
-  const handleSignOff = () => {
+  const handleFindingReview = async (targetNoduleId: string, action: 'accept' | 'reject') => {
+    if (!studyId || isSignedOff) return;
+    const base = getApiBase();
+    try {
+      const res = await fetch(`${base}/findings/${encodeURIComponent(targetNoduleId)}/review`, {
+        method: 'POST',
+        headers: getApiHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          action,
+          user_id: readerName,
+          study_id: studyId,
+          notes: `Marked ${action} in structured report`,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setFindings(prev => prev.map(f => f.nodule_id === targetNoduleId ? { ...f, review_status: action } : f));
+        setAuditLog(prev => [
+          ...prev,
+          {
+            timestamp: data.timestamp || new Date().toISOString(),
+            action: `Finding ${targetNoduleId}: ${action.toUpperCase()}`,
+            user: readerName,
+          },
+        ]);
+      }
+    } catch {}
+  };
+
+  const handleAssignReview = async () => {
+    if (!studyId || isSignedOff) return;
+    const base = getApiBase();
+    try {
+      const res = await fetch(`${base}/study/${encodeURIComponent(studyId)}/assign`, {
+        method: 'POST',
+        headers: getApiHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          assigned_reader: readerName,
+          priority: 'ROUTINE',
+          status: 'PENDING_REVIEW',
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const ts = data.assignment?.assigned_at || new Date().toISOString();
+        setAssignmentStatus(`Assigned to ${readerName} at ${new Date(ts).toLocaleTimeString()}`);
+        setAuditLog(prev => [
+          ...prev,
+          {
+            timestamp: ts,
+            action: `Case assigned for clinical review to ${readerName}.`,
+            user: readerName,
+          },
+        ]);
+      }
+    } catch {}
+  };
+
+  const handleSignOff = async () => {
     const ts = new Date().toISOString();
+    if (studyId) {
+      try {
+        const base = getApiBase();
+        const res = await fetch(`${base}/study/${encodeURIComponent(studyId)}/report/sign-off`, {
+          method: 'POST',
+          headers: getApiHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({
+            lung_rads: assignedLungRads,
+            reader_name: readerName,
+            clinician_impression: clinicianImpression,
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          setIsSignedOff(true);
+          setSignedTimestamp(data.signed_off_at || ts);
+          setAuditLog(prev => [
+            ...prev,
+            {
+              timestamp: data.signed_off_at || ts,
+              action: `Radiology report draft finalized and signed off by reader with ${assignedLungRads}.`,
+              user: readerName,
+            },
+          ]);
+          return;
+        }
+      } catch {}
+    }
     setIsSignedOff(true);
     setSignedTimestamp(ts);
     setAuditLog(prev => [
@@ -91,6 +196,31 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({ noduleId, studyId = 
         user: readerName,
       },
     ]);
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!studyId) {
+      window.print();
+      return;
+    }
+    try {
+      const base = getApiBase();
+      const res = await fetch(`${base}/study/${encodeURIComponent(studyId)}/report/pdf`, {
+        headers: getApiHeaders(),
+      });
+      if (!res.ok) throw new Error('PDF endpoint unavailable');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `radiology_report_${studyId}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      window.print();
+    }
   };
 
   const handleExportJson = () => {
@@ -149,7 +279,7 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({ noduleId, studyId = 
             <span>Export JSON</span>
           </button>
           <button
-            onClick={() => window.print()}
+            onClick={handleDownloadPdf}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -208,6 +338,7 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({ noduleId, studyId = 
                       <th style={{ padding: '6px' }}>Calibrated Risk</th>
                       <th style={{ padding: '6px' }}>Uncertainty</th>
                       <th style={{ padding: '6px' }}>Review Status</th>
+                      <th style={{ padding: '6px' }}>Clinician Action</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -226,6 +357,28 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({ noduleId, studyId = 
                           </span>
                         </td>
                         <td style={{ padding: '8px 6px', textTransform: 'capitalize' }}>{f.review_status}</td>
+                        <td style={{ padding: '8px 6px' }}>
+                          <div style={{ display: 'flex', gap: '4px' }}>
+                            <button
+                              type="button"
+                              disabled={isSignedOff}
+                              onClick={() => handleFindingReview(f.nodule_id, 'accept')}
+                              title="Accept finding"
+                              style={{ padding: '3px 7px', borderRadius: '4px', border: '1px solid var(--border)', background: f.review_status === 'accept' ? 'var(--status-success)' : 'var(--bg-hover)', color: f.review_status === 'accept' ? '#fff' : 'var(--text-main)', fontSize: '11px', cursor: isSignedOff ? 'default' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+                            >
+                              <Check size={11} /> Accept
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isSignedOff}
+                              onClick={() => handleFindingReview(f.nodule_id, 'reject')}
+                              title="Reject finding"
+                              style={{ padding: '3px 7px', borderRadius: '4px', border: '1px solid var(--border)', background: f.review_status === 'reject' ? 'var(--status-danger)' : 'var(--bg-hover)', color: f.review_status === 'reject' ? '#fff' : 'var(--text-main)', fontSize: '11px', cursor: isSignedOff ? 'default' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+                            >
+                              <X size={11} /> Reject
+                            </button>
+                          </div>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -266,25 +419,53 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({ noduleId, studyId = 
             </div>
 
             <div>
-              <label htmlFor="reader-name-input" style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '6px' }}>
-                Attending Radiologist / Reader
+              <label htmlFor="reader-name-select" style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '6px' }}>
+                Assign to Radiologist / Attending Reader
               </label>
-              <input
-                id="reader-name-input"
-                type="text"
-                value={readerName}
-                onChange={(e) => setReaderName(e.target.value)}
-                disabled={isSignedOff}
-                style={{
-                  width: '100%',
-                  padding: '7px 10px',
-                  borderRadius: 'var(--radius)',
-                  border: '1px solid var(--border)',
-                  background: 'var(--bg-hover)',
-                  color: 'var(--text-main)',
-                  fontSize: '12px',
-                }}
-              />
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <select
+                  id="reader-name-select"
+                  value={readerName}
+                  onChange={(e) => setReaderName(e.target.value)}
+                  disabled={isSignedOff}
+                  style={{
+                    flex: 1,
+                    padding: '7px 10px',
+                    borderRadius: 'var(--radius)',
+                    border: '1px solid var(--border)',
+                    background: 'var(--bg-hover)',
+                    color: 'var(--text-main)',
+                    fontSize: '12px',
+                  }}
+                >
+                  {availableReaders.map(r => (
+                    <option key={r} value={r}>{r}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={handleAssignReview}
+                  disabled={isSignedOff || !studyId}
+                  style={{
+                    padding: '7px 12px',
+                    borderRadius: 'var(--radius)',
+                    border: '1px solid var(--border)',
+                    background: 'var(--bg-panel)',
+                    color: 'var(--text-main)',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    cursor: isSignedOff || !studyId ? 'not-allowed' : 'pointer',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  Assign Review
+                </button>
+              </div>
+              {assignmentStatus && (
+                <div style={{ fontSize: '11px', color: 'var(--status-success)', marginTop: '4px' }}>
+                  ✓ {assignmentStatus}
+                </div>
+              )}
             </div>
           </div>
 
