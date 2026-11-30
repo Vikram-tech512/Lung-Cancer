@@ -105,11 +105,34 @@ export const CTViewerPanel: React.FC<CTViewerPanelProps> = ({
   const [activeBottomTab, setActiveBottomTab] = useState<'report' | 'usage' | 'longitudinal'>('report');
   const [longitudinalData, setLongitudinalData] = useState<any>(null);
   const [doctorSigned, setDoctorSigned] = useState<boolean>(false);
-  const [signerName, setSignerName] = useState<string>('Dr. Sarah Chen, MD');
+  const [signerName, setSignerName] = useState<string>('REVIEWER-SLOT-01');
+  const [benchmarkSummary, setBenchmarkSummary] = useState<{
+    recall?: number;
+    medianErrorMm?: number;
+    cpmFroc?: number;
+  } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const imageObjRef = useRef<HTMLImageElement | null>(null);
   const [sliceAuthRequired, setSliceAuthRequired] = useState<boolean>(false);
+
+  useEffect(() => {
+    const base = getApiBase();
+    fetch(`${base}/benchmark`, { headers: getApiHeaders() })
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (data && data.status === 'available' && data.metrics) {
+          const det = data.metrics.detector_recall || {};
+          const loc = data.localization || {};
+          setBenchmarkSummary({
+            recall: typeof det.recall_at_400 === 'number' ? det.recall_at_400 : undefined,
+            medianErrorMm: typeof loc.median_localization_error_mm === 'number' ? loc.median_localization_error_mm : undefined,
+            cpmFroc: typeof data.metrics.primary_metrics?.cpm_nodule_froc === 'number' ? data.metrics.primary_metrics.cpm_nodule_froc : undefined,
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // 1. Fetch available studies and held-out benchmark
   useEffect(() => {
@@ -830,7 +853,14 @@ export const CTViewerPanel: React.FC<CTViewerPanelProps> = ({
             {(['axial', 'coronal', 'sagittal'] as ViewingPlane[]).map(plane => (
               <button
                 key={plane}
-                onClick={() => setViewingPlane(plane)}
+                onClick={() => {
+                  setViewingPlane(plane);
+                  const sel = findings.find(f => f.nodule_id === selectedFindingId);
+                  if (sel && Array.isArray(sel.center_zyx) && sel.center_zyx.length >= 3) {
+                    const idx = plane === 'axial' ? sel.center_zyx[0] : plane === 'coronal' ? sel.center_zyx[1] : sel.center_zyx[2];
+                    if (Number.isFinite(idx)) setSliceIndex(Math.round(idx));
+                  }
+                }}
                 style={{
                   padding: '4px 10px',
                   fontSize: '11px',
@@ -1001,6 +1031,11 @@ export const CTViewerPanel: React.FC<CTViewerPanelProps> = ({
             <div>Slice: <span style={{ color: '#38bdf8' }}>{sliceIndex + 1}</span> / {totalSlices} ({sliceThickness.toFixed(2)}mm)</div>
             <div>Voxel HU: <span style={{ color: cursorHU !== null && cursorHU > 0 ? '#f87171' : '#38bdf8', fontWeight: 700 }}>{cursorHU !== null ? `${cursorHU} HU` : '--'}</span></div>
             <div>Pos: [{cursorPos.z}, {cursorPos.y}, {cursorPos.x}]</div>
+            <div style={{ color: '#94a3b8' }}>
+              Location: Measured model estimate
+              {benchmarkSummary?.cpmFroc !== undefined && ` · FROC CPM ${benchmarkSummary.cpmFroc.toFixed(3)}`}
+              {benchmarkSummary?.medianErrorMm !== undefined && ` · Med err ${benchmarkSummary.medianErrorMm.toFixed(2)}mm`}
+            </div>
           </div>
 
           {/* Slice Scroll Slider (Right vertical bar) */}

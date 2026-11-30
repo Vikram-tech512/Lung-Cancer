@@ -542,3 +542,10 @@ class ReviewAssignment(Base):
     priority = Column(String(50), default="ROUTINE")       # ROUTINE | URGENT_REVIEW
     escalated_at = Column(DateTime, nullable=True)
     notes = Column(Text, nullable=True)
+
+
+def ensure_review_assignment_schema(bind_engine=None) -> None:
+    """Idempotent startup migration ensuring ReviewAssignment and related tables exist."""
+    from backend.database.database import engine as default_engine
+    target_engine = bind_engine or default_engine
+    Base.metadata.create_all(bind=target_engine)
