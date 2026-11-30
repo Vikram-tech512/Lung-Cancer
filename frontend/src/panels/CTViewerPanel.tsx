@@ -5,7 +5,7 @@ import {
   Info, Loader2, Upload, Activity, Clock, DollarSign, Database,
   Layers, ChevronRight, ChevronDown, CheckCircle2, XCircle, Sparkles
 } from 'lucide-react';
-import { API_BASE, api, getApiBase, getApiHeaders } from '../services/api';
+import { API_BASE, api, fetchProtectedSliceBlobUrl, getApiBase, getApiHeaders } from '../services/api';
 import { Badge } from '../components/ui/Badge';
 import { calculateMultiplanarLocalization } from '../utils/coordinateTransforms';
 
@@ -234,21 +234,23 @@ export const CTViewerPanel: React.FC<CTViewerPanelProps> = ({
         if (meta.total_slices) setTotalSlices(meta.total_slices);
 
         const imgUrl = `${base}/study/${encodeURIComponent(activeStudyId)}/slice/${sliceIndex}/render?plane=${viewingPlane}&window=${windowPreset}`;
-        const imgRes = await fetch(imgUrl, { headers: getApiHeaders() });
-        if (imgRes.status === 401) {
+        const sliceRes = await fetchProtectedSliceBlobUrl(imgUrl);
+        if (sliceRes.authRequired) {
           if (active) {
             setSliceAuthRequired(true);
             setSliceLoading(false);
           }
           return;
         }
-        if (!imgRes.ok) {
+        if (!sliceRes.objectUrl) {
           if (active) setSliceLoading(false);
           return;
         }
-        const blob = await imgRes.blob();
-        if (!active) return;
-        objectUrl = URL.createObjectURL(blob);
+        if (!active) {
+          URL.revokeObjectURL(sliceRes.objectUrl);
+          return;
+        }
+        objectUrl = sliceRes.objectUrl;
         const img = new Image();
         img.onload = () => {
           if (objectUrl) {

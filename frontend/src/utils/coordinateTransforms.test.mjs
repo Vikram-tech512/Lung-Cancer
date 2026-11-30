@@ -341,3 +341,60 @@ describe('Phase 5: Deployment Configuration & Backend URL Resolution', () => {
     assert.equal(base, '/api/v2');
   });
 });
+
+describe('Phase 6: Protected Slice Loading with X-API-Key & Blob URLs', () => {
+  test('Test 20: fetchProtectedSliceBlobUrl sends X-API-Key, creates blob URL, revokes on cleanup, and handles 401', async () => {
+    const store = { api_access_token: 'test-slice-key' };
+    globalThis.localStorage = {
+      getItem: (k) => store[k] ?? null,
+      setItem: (k, v) => { store[k] = String(v); },
+      removeItem: (k) => { delete store[k]; },
+    };
+
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    const created = [];
+    const revoked = [];
+    URL.createObjectURL = (blob) => {
+      const u = `blob:mock-${created.length}`;
+      created.push({ u, blob });
+      return u;
+    };
+    URL.revokeObjectURL = (u) => {
+      revoked.push(u);
+    };
+
+    try {
+      const { fetchProtectedSliceBlobUrl } = await import('../services/api.ts');
+
+      let capturedHeaders = null;
+      const mockFetchOk = async (_url, init) => {
+        capturedHeaders = init?.headers;
+        return {
+          status: 200,
+          ok: true,
+          blob: async () => new Blob(['png-bytes'], { type: 'image/png' }),
+        };
+      };
+
+      const okRes = await fetchProtectedSliceBlobUrl('/api/v2/study/S1/slice/0/render', mockFetchOk);
+      assert.equal(okRes.status, 200);
+      assert.equal(okRes.authRequired, false);
+      assert.equal(capturedHeaders['X-API-Key'], 'test-slice-key');
+      assert.equal(okRes.objectUrl, 'blob:mock-0');
+
+      URL.revokeObjectURL(okRes.objectUrl);
+      assert.deepEqual(revoked, ['blob:mock-0']);
+
+      const mockFetch401 = async () => ({ status: 401, ok: false });
+      const unauthRes = await fetchProtectedSliceBlobUrl('/api/v2/study/S1/slice/0/render', mockFetch401);
+      assert.equal(unauthRes.status, 401);
+      assert.equal(unauthRes.authRequired, true);
+      assert.equal(unauthRes.objectUrl, null);
+    } finally {
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+      delete globalThis.localStorage;
+    }
+  });
+});

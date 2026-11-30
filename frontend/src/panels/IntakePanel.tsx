@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Upload, CheckCircle2, AlertTriangle, XCircle, Shield, FileText, ArrowRight, Loader2, HardDrive, RefreshCw, Database, Sparkles } from 'lucide-react';
 import { API_BASE, getApiBase, getApiHeaders } from '../services/api';
 import { Badge } from '../components/ui/Badge';
@@ -40,8 +40,23 @@ export const IntakePanel: React.FC<IntakePanelProps> = ({ onStudyLoaded }) => {
   const [dragOver, setDragOver] = useState<boolean>(false);
   const [isExampleLoading, setIsExampleLoading] = useState<boolean>(false);
   const [exampleStatus, setExampleStatus] = useState<string | null>(null);
+  const [exampleList, setExampleList] = useState<Array<{ filename: string; seriesuid: string; subset: string; split?: string }>>([]);
+  const [selectedExample, setSelectedExample] = useState<string>('');
   const [isLimitExceeded, setIsLimitExceeded] = useState<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const base = getApiBase();
+    fetch(`${base}/examples`, { headers: getApiHeaders() })
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (data && Array.isArray(data.examples) && data.examples.length > 0) {
+          setExampleList(data.examples);
+          setSelectedExample(data.examples[0].filename);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const handleLoadExample = async () => {
     setIsExampleLoading(true);
@@ -51,14 +66,19 @@ export const IntakePanel: React.FC<IntakePanelProps> = ({ onStudyLoaded }) => {
     try {
       const base = getApiBase();
       const headers = getApiHeaders({ 'Content-Type': 'application/json' });
-      const exRes = await fetch(`${base}/examples`, { headers: getApiHeaders() });
-      if (!exRes.ok) throw new Error(`Failed to list example scans (${exRes.status})`);
-      const exData = await exRes.json();
-      if (!exData.examples || exData.examples.length === 0) {
-        throw new Error(exData.message || 'No example scans found under LUNA16_DATA_DIR on the backend.');
+      let list = exampleList;
+      if (list.length === 0) {
+        const exRes = await fetch(`${base}/examples`, { headers: getApiHeaders() });
+        if (!exRes.ok) throw new Error(`Failed to list example scans (${exRes.status})`);
+        const exData = await exRes.json();
+        if (!exData.examples || exData.examples.length === 0) {
+          throw new Error(exData.message || 'No example scans found under LUNA16_DATA_DIR on the backend.');
+        }
+        list = exData.examples;
+        setExampleList(list);
       }
-      const targetScan = exData.examples[0];
-      setExampleStatus(`Ingesting ${targetScan.filename}…`);
+      const targetScan = list.find(e => e.filename === selectedExample) || list[0];
+      setExampleStatus(`Ingesting ${targetScan.filename} (${targetScan.split || 'unknown'})…`);
       const postRes = await fetch(`${base}/examples`, {
         method: 'POST',
         headers,
@@ -179,6 +199,31 @@ export const IntakePanel: React.FC<IntakePanelProps> = ({ onStudyLoaded }) => {
             {exampleStatus && (
               <div style={{ fontSize: '11px', color: 'var(--status-success)', marginTop: '6px', fontWeight: 600 }}>
                 ✓ {exampleStatus}
+              </div>
+            )}
+            {exampleList.length > 0 && (
+              <div style={{ marginTop: '8px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <select
+                  aria-label="Select example scan"
+                  value={selectedExample || exampleList[0].filename}
+                  onChange={(e) => setSelectedExample(e.target.value)}
+                  style={{ fontSize: '12px', padding: '4px 8px', borderRadius: 'var(--radius)', border: '1px solid var(--border)', background: 'var(--bg-panel)', color: 'var(--text-main)' }}
+                >
+                  {exampleList.slice(0, 20).map(ex => (
+                    <option key={ex.filename} value={ex.filename}>
+                      [{(ex.split || 'unknown').toUpperCase()}] {ex.subset}/{ex.filename}
+                    </option>
+                  ))}
+                </select>
+                {(() => {
+                  const cur = exampleList.find(e => e.filename === selectedExample) || exampleList[0];
+                  const sp = cur?.split || 'unknown';
+                  return (
+                    <Badge variant={sp === 'test' ? 'success' : sp === 'validation' ? 'warning' : 'neutral'}>
+                      {sp === 'test' ? 'TEST (Held-out)' : sp.toUpperCase()}
+                    </Badge>
+                  );
+                })()}
               </div>
             )}
           </div>

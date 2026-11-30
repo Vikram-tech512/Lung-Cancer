@@ -237,3 +237,77 @@ def test_cors_middleware_origin_validation():
     # Disallowed origin
     res_disallowed = tc.get("/test", headers={"Origin": "https://malicious-site.example.com"})
     assert "access-control-allow-origin" not in res_disallowed.headers
+
+
+def test_list_examples_with_split_manifest(client, tmp_path, monkeypatch):
+    """GET /api/v2/examples labels split from split_manifest.json and sorts test scans first."""
+    import json
+    manifest = json.loads(Path("results/split_manifest.json").read_text(encoding="utf-8"))
+    train_uid = manifest["scans"]["train_scans"][0]
+    val_uid = manifest["scans"]["val_scans"][0]
+    test_uid = manifest["scans"]["test_scans"][0]
+
+    for sub, uid in [("subset0", train_uid), ("subset2", val_uid), ("subset3", test_uid), ("subset0", "unknown_scan_uid")]:
+        d = tmp_path / sub
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f"{uid}.mhd").write_text("ObjectType = Image\n", encoding="utf-8")
+
+    monkeypatch.setenv("LUNA16_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("SPLIT_MANIFEST_PATH", raising=False)
+    monkeypatch.delenv("API_ACCESS_TOKEN", raising=False)
+
+    res = client.get("/api/v2/examples")
+    assert res.status_code == 200
+    examples = res.json()["examples"]
+    assert len(examples) == 4
+    assert examples[0]["seriesuid"] == test_uid
+    assert examples[0]["split"] == "test"
+    splits_by_uid = {e["seriesuid"]: e["split"] for e in examples}
+    assert splits_by_uid[val_uid] == "validation"
+    assert splits_by_uid[train_uid] == "train"
+    assert splits_by_uid["unknown_scan_uid"] == "unknown"
+
+
+def test_list_examples_without_split_manifest(client, tmp_path, monkeypatch):
+    """When split_manifest.json is missing, GET /api/v2/examples sets split='unknown'."""
+    d = tmp_path / "subset3"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "sample_scan.mhd").write_text("ObjectType = Image\n", encoding="utf-8")
+
+    monkeypatch.setenv("LUNA16_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("SPLIT_MANIFEST_PATH", str(tmp_path / "missing_manifest.json"))
+    monkeypatch.delenv("API_ACCESS_TOKEN", raising=False)
+
+    res = client.get("/api/v2/examples")
+    assert res.status_code == 200
+    examples = res.json()["examples"]
+    assert len(examples) == 1
+    assert examples[0]["split"] == "unknown"
+
+
+def test_slice_render_access_key_enforcement(client, monkeypatch):
+    """Slice render endpoint returns 401 without X-API-Key and 200 with it when API_ACCESS_TOKEN is set."""
+    from backend.dicom.volume_manager import StudyVolume, volume_manager
+
+    study_id = "CASE-SLICE-AUTH-TEST"
+    vol = np.full((4, 32, 32), -700.0, dtype=np.float32)
+    STUDY_STORE[study_id] = {"study_id": study_id, "slice_count": 4, "is_synthetic": True, "nodules": []}
+    volume_manager.register_volume(study_id, StudyVolume(study_id=study_id, volume_hu=vol, spacing_mm=(1.25, 0.7, 0.7)))
+
+    try:
+        monkeypatch.setenv("API_ACCESS_TOKEN", "slice-secret-token")
+        res_unauth = client.get(f"/api/v2/study/{study_id}/slice/0/render")
+        assert res_unauth.status_code == 401
+
+        res_auth = client.get(
+            f"/api/v2/study/{study_id}/slice/0/render",
+            headers={"X-API-Key": "slice-secret-token"},
+        )
+        assert res_auth.status_code == 200
+        assert res_auth.headers.get("content-type") == "image/png"
+
+        monkeypatch.delenv("API_ACCESS_TOKEN", raising=False)
+        res_open = client.get(f"/api/v2/study/{study_id}/slice/0/render")
+        assert res_open.status_code == 200
+    finally:
+        STUDY_STORE.pop(study_id, None)

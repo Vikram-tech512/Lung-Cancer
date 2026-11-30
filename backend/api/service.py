@@ -771,14 +771,37 @@ def list_example_scans():
     if not mhd_files:
         mhd_files = sorted(list(luna_path.glob("*.mhd")))
 
+    # Load split labels from results/split_manifest.json if available
+    split_lookup: Dict[str, str] = {}
+    manifest_path = Path(os.getenv("SPLIT_MANIFEST_PATH", "results/split_manifest.json"))
+    if manifest_path.is_file():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            scans = manifest.get("scans", {})
+            for uid in scans.get("test_scans", []):
+                split_lookup[str(uid)] = "test"
+            for uid in scans.get("val_scans", []):
+                split_lookup[str(uid)] = "validation"
+            for uid in scans.get("train_scans", []):
+                split_lookup[str(uid)] = "train"
+        except Exception as exc:
+            logger.warning(f"Could not parse split_manifest.json: {exc}")
+
+    split_order = {"test": 0, "validation": 1, "train": 2, "unknown": 3}
+
     examples = []
     for f in mhd_files:
+        uid = f.stem
+        split_label = split_lookup.get(uid) or split_lookup.get(f.name) or "unknown"
         examples.append({
             "filename": f.name,
-            "seriesuid": f.stem,
+            "seriesuid": uid,
             "subset": f.parent.name if f.parent.name.startswith("subset") else "root",
+            "split": split_label,
             "relative_path": str(f.relative_to(luna_path)).replace("\\", "/"),
         })
+
+    examples.sort(key=lambda item: (split_order.get(item["split"], 3), item["filename"]))
 
     return {
         "examples": examples,
