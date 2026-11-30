@@ -260,7 +260,7 @@ Stage 3 uses an optimized, rule-based heuristic detector; no trained deep-learni
   - **2.0 FP/scan Target**: Achieved at actual 1.60 FP/scan — 29.4% Sensitivity (5/17 nodules; 95% Wilson CI: [13.3%, 53.1%]; probability threshold: 0.9849).
   - **4.0 FP/scan Target**: Closest actual is 1.60 FP/scan — 29.4% Sensitivity (5/17 nodules; 95% Wilson CI: [13.3%, 53.1%]; probability threshold: 0.9849).
   - **8.0 FP/scan Target**: **Unreachable** (maximum achievable false positive rate is 1.60 FP/scan with current candidate pool; closest operating point is actual 1.60 FP/scan).
-- **Latency & Compute Benchmarks (3 Sequential Runs on Real Full-Size CT Series, 197 Slices via `benchmark_continuous_reporting.json`)**:
+- **Latency & Compute Benchmarks (3 Sequential Runs on Real Full-Size CT Series, 197 Slices via `benchmark_continuous_reporting.json` — preliminary: measured on battery/Balanced power plan; re-measure plugged in)**:
   - Fast Triage Pipeline Total (ranges across 3 runs; >25% variance observed on battery): Cold `1.08–12.37 s` (median `8.32 s`, `8320.8 ms`), Warm Median `1.18–10.26 s` (median `1.28 s`, `1277.2 ms`), Warm P95 `1.75–12.67 s` (median `1.77 s`, `1769.4 ms`) -- within the < 15.0s budget (100% SLA compliance).
   - Full Pipeline Mode Total: `16.93–109.18 s` (median `17.22 s`; median-triage run `16.93 s`, `16933.2 ms`).
   - Peak Memory RSS: `805.9–827.7 MB` median (`825.9–848.3 MB` P95; Budget: < 10,000 MB).
@@ -321,7 +321,7 @@ print(report.to_dict())
 To support clinical radiologist workflows on standard laptop CPUs (16 GB RAM) as well as GPU workstations, the pipeline features two operational inference modes managed by an asynchronous bounded job queue (`JobQueueManager`):
 
 1. **Fast Triage Mode (Default)**:
-   - Latency measured via results/benchmark_continuous_reporting.json (3 runs): 1.18–10.26s warm median (median 1.28s; cold 1.08–12.37s, P95 1.75–12.67s) on CPU, within the 15.0s clinical budget (full mode: 16.93–109.18s). Cost range: $0.000016–$0.000137 per fast triage scan ($0.048/CPU-hr basis).
+   - Latency measured via results/benchmark_continuous_reporting.json (3 runs; preliminary: measured on battery/Balanced power plan; re-measure plugged in): 1.18–10.26s warm median (median 1.28s; cold 1.08–12.37s, P95 1.75–12.67s) on CPU, within the 15.0s clinical budget (full mode: 16.93–109.18s). Cost range: $0.000016–$0.000137 per fast triage scan ($0.048/CPU-hr basis).
    - Candidate Volume: Evaluates top-20 candidate crops (`top_k = 20`) prioritized by morphological score from the heuristic detector pool (distinct from the standalone detector benchmark which evaluates up to 800 candidates/scan).
    - Stages executed: DICOM QA, Resampling & Lung Bounding-Box Cropping, Candidate Generation (reduced resolution), Fast 3D Backbone (ResNet3D-18 Half) on top-K candidate crops (32³), Calibrated Probabilities, and Draft Lung-RADS Classification.
    - Eliminates heavy bottlenecks: skips full-volume Swin3D/DenseNet, Radiomics extraction, and pre-computed XAI.

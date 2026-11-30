@@ -190,6 +190,8 @@ def auto_assign_review(
         "escalated_at": existing.get("escalated_at") if existing else None,
         "nodule_count": nodule_count,
         "notes": notes,
+        "simulated": True,
+        "assignment_notice": "Simulated reader assignment: no real reviewers",
     }
     REVIEW_ASSIGNMENTS[study_id] = assignment
 
@@ -2926,6 +2928,8 @@ def get_task_queue(reader: Optional[str] = None, status_filter: Optional[str] = 
         "tasks": tasks,
         "readers": READERS,
         "escalation_minutes": REVIEW_ESCALATION_MINUTES,
+        "simulated": True,
+        "assignment_notice": "Simulated reader assignment: no real reviewers",
     }
 
 
@@ -2948,7 +2952,12 @@ def assign_study_review(study_id: str, payload: StudyAssignRequest):
         status=payload.status,
         notes=payload.notes,
     )
-    return {"status": "success", "assignment": assignment}
+    return {
+        "status": "success",
+        "simulated": True,
+        "assignment_notice": "Simulated reader assignment: no real reviewers",
+        "assignment": assignment,
+    }
 
 
 class ReportSignOffRequest(BaseModel):

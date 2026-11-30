@@ -466,6 +466,9 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({ noduleId, studyId = 
                   ✓ {assignmentStatus}
                 </div>
               )}
+              <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                Simulated reader assignment: no real reviewers
+              </div>
             </div>
           </div>
 
