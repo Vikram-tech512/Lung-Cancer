@@ -5,7 +5,7 @@ import {
   Info, Loader2, Upload, Activity, Clock, DollarSign, Database,
   Layers, ChevronRight, ChevronDown, CheckCircle2, XCircle, Sparkles
 } from 'lucide-react';
-import { API_BASE, api } from '../services/api';
+import { API_BASE, api, getApiBase, getApiHeaders } from '../services/api';
 import { Badge } from '../components/ui/Badge';
 import { calculateMultiplanarLocalization } from '../utils/coordinateTransforms';
 
@@ -107,6 +107,7 @@ export const CTViewerPanel: React.FC<CTViewerPanelProps> = ({
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const imageObjRef = useRef<HTMLImageElement | null>(null);
+  const [sliceAuthRequired, setSliceAuthRequired] = useState<boolean>(false);
 
   // 1. Fetch available studies and held-out benchmark
   useEffect(() => {
@@ -210,36 +211,76 @@ export const CTViewerPanel: React.FC<CTViewerPanelProps> = ({
   // 3. Load genuine slice image from backend volume
   useEffect(() => {
     let active = true;
+    let objectUrl: string | null = null;
     setSliceLoading(true);
+    setSliceAuthRequired(false);
 
-    const metaUrl = `${API_BASE}/study/${encodeURIComponent(activeStudyId)}/slice/${sliceIndex}?plane=${viewingPlane}&window=${windowPreset}`;
-    fetch(metaUrl)
-      .then(res => res.ok ? res.json() : null)
-      .then(meta => {
-        if (!active || !meta) return;
+    const base = getApiBase();
+    const metaUrl = `${base}/study/${encodeURIComponent(activeStudyId)}/slice/${sliceIndex}?plane=${viewingPlane}&window=${windowPreset}`;
+    fetch(metaUrl, { headers: getApiHeaders() })
+      .then(async res => {
+        if (res.status === 401) {
+          if (active) setSliceAuthRequired(true);
+          return null;
+        }
+        return res.ok ? res.json() : null;
+      })
+      .then(async meta => {
+        if (!active || !meta) {
+          if (active) setSliceLoading(false);
+          return;
+        }
         setSliceHash(meta.slice_hash || '');
         if (meta.total_slices) setTotalSlices(meta.total_slices);
 
-        const imgUrl = `${API_BASE}/study/${encodeURIComponent(activeStudyId)}/slice/${sliceIndex}/render?plane=${viewingPlane}&window=${windowPreset}`;
+        const imgUrl = `${base}/study/${encodeURIComponent(activeStudyId)}/slice/${sliceIndex}/render?plane=${viewingPlane}&window=${windowPreset}`;
+        const imgRes = await fetch(imgUrl, { headers: getApiHeaders() });
+        if (imgRes.status === 401) {
+          if (active) {
+            setSliceAuthRequired(true);
+            setSliceLoading(false);
+          }
+          return;
+        }
+        if (!imgRes.ok) {
+          if (active) setSliceLoading(false);
+          return;
+        }
+        const blob = await imgRes.blob();
+        if (!active) return;
+        objectUrl = URL.createObjectURL(blob);
         const img = new Image();
-        img.crossOrigin = 'anonymous';
         img.onload = () => {
+          if (objectUrl) {
+            URL.revokeObjectURL(objectUrl);
+            objectUrl = null;
+          }
           if (!active) return;
           imageObjRef.current = img;
           setSliceLoading(false);
           drawCanvas();
         };
         img.onerror = () => {
+          if (objectUrl) {
+            URL.revokeObjectURL(objectUrl);
+            objectUrl = null;
+          }
           if (!active) return;
           setSliceLoading(false);
         };
-        img.src = imgUrl;
+        img.src = objectUrl;
       })
       .catch(() => {
         if (active) setSliceLoading(false);
       });
 
-    return () => { active = false; };
+    return () => {
+      active = false;
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+        objectUrl = null;
+      }
+    };
   }, [activeStudyId, sliceIndex, viewingPlane, windowPreset]);
 
   // 4. On-demand Grad-CAM computation when candidate nodule selected
@@ -879,6 +920,24 @@ export const CTViewerPanel: React.FC<CTViewerPanelProps> = ({
               zIndex: 10
             }}>
               BLIND READ MODE ACTIVE — AI OVERLAYS HIDDEN
+            </div>
+          )}
+          {sliceAuthRequired && (
+            <div style={{
+              position: 'absolute',
+              top: 44,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              background: 'rgba(127, 29, 29, 0.92)',
+              border: '1px solid #ef4444',
+              color: '#fecaca',
+              padding: '6px 14px',
+              borderRadius: '4px',
+              fontSize: '12px',
+              fontWeight: 600,
+              zIndex: 12
+            }}>
+              Access key required (HTTP 401) — configure X-API-Key in header settings
             </div>
           )}
           <canvas

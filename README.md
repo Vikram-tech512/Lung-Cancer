@@ -261,10 +261,10 @@ Stage 3 uses an optimized, rule-based heuristic detector; no trained deep-learni
   - **4.0 FP/scan Target**: Closest actual is 1.60 FP/scan — 29.4% Sensitivity (5/17 nodules; 95% Wilson CI: [13.3%, 53.1%]; probability threshold: 0.9849).
   - **8.0 FP/scan Target**: **Unreachable** (maximum achievable false positive rate is 1.60 FP/scan with current candidate pool; closest operating point is actual 1.60 FP/scan).
 - **Latency & Compute Benchmarks (Measured on Real Full-Size CT Series, 197 Slices via `benchmark_continuous_reporting.json`)**:
-  - Fast Triage Pipeline Total: 3.19 s (cold, 3189.4 ms), 3.21 s (warm median, 3214.1 ms), 4.55 s (warm P95, 4549.2 ms) -- within the < 15.0s budget (100% SLA compliance).
-  - Full Pipeline Mode Total: 29.41 s (29413.2 ms).
-  - Peak Memory RSS: 842.1 MB (Budget: < 10,000 MB).
-  - Estimated Compute Cost: $0.000043 per fast triage scan ($0.048/CPU-hr basis).
+  - Fast Triage Pipeline Total: 7.46 s (cold, 7458.4 ms), 7.69 s (warm median, 7692.8 ms), 10.27 s (warm P95, 10269.9 ms) -- within the < 15.0s budget (100% SLA compliance).
+  - Full Pipeline Mode Total: 107.79 s (107794.9 ms).
+  - Peak Memory RSS: 817.8 MB (Budget: < 10,000 MB).
+  - Estimated Compute Cost: $0.000103 per fast triage scan ($0.048/CPU-hr basis).
   - Candidate Volume Distinction: Fast triage classifies the top-20 prioritized candidates (`top_k = 20`) to maintain real-time clinical responsiveness (< 15.0s budget), whereas standalone Stage 3 evaluation benchmarks recall across budgets of up to 400 candidates/scan to characterize the detector ceiling.
 
 ## Observability Endpoints
@@ -321,7 +321,7 @@ print(report.to_dict())
 To support clinical radiologist workflows on standard laptop CPUs (16 GB RAM) as well as GPU workstations, the pipeline features two operational inference modes managed by an asynchronous bounded job queue (`JobQueueManager`):
 
 1. **Fast Triage Mode (Default)**:
-   - Latency measured via results/benchmark_continuous_reporting.json: 3.21s warm median (3.19s cold, 4.55s warm P95) on CPU, within the 15.0s clinical budget (full mode: 29.41s). Single cost figure: $0.000043 per fast triage scan ($0.048/CPU-hr basis).
+   - Latency measured via results/benchmark_continuous_reporting.json: 7.69s warm median (7.46s cold, 10.27s warm P95) on CPU, within the 15.0s clinical budget (full mode: 107.79s). Single cost figure: $0.000103 per fast triage scan ($0.048/CPU-hr basis).
    - Candidate Volume: Evaluates top-20 candidate crops (`top_k = 20`) prioritized by morphological score from the heuristic detector pool (distinct from the standalone detector benchmark which evaluates up to 800 candidates/scan).
    - Stages executed: DICOM QA, Resampling & Lung Bounding-Box Cropping, Candidate Generation (reduced resolution), Fast 3D Backbone (ResNet3D-18 Half) on top-K candidate crops (32³), Calibrated Probabilities, and Draft Lung-RADS Classification.
    - Eliminates heavy bottlenecks: skips full-volume Swin3D/DenseNet, Radiomics extraction, and pre-computed XAI.
@@ -396,6 +396,9 @@ Every study execution is instrumented via `ScanMeteringTracker` (`backend/monito
 2. Set Root Directory to `frontend`.
 3. Set Environment Variable `VITE_API_BASE_URL` pointing to your Cloudflare tunnel or backend URL (e.g. `https://api.yourdomain.com` or `https://<subdomain>.trycloudflare.com`).
 4. Alternatively, configure the endpoint directly in the web UI header: resolution order is `localStorage` > `VITE_API_BASE_URL` > relative `/api/v2` with live `Connected` / `Unreachable` health detection.
+
+> [!NOTE]
+> Disconnect the old Cloudflare Worker build 'lung-nodule' (Workers & Pages > Settings > Builds); the frontend is on Vercel and Cloudflare is used only for the tunnel.
 
 ### 2. Backend on Cloudflare
 Standard Cloudflare Workers run in V8 isolates with a 128 MB RAM limit and cannot execute native compiled PyTorch C++ binaries. Cloudflare provides two official deployment patterns:
