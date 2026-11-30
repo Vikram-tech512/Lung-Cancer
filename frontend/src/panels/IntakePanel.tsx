@@ -1,6 +1,6 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Upload, CheckCircle2, AlertTriangle, XCircle, Shield, FileText, ArrowRight, Loader2, HardDrive, RefreshCw, Database, Sparkles } from 'lucide-react';
-import { API_BASE, getApiBase, getApiV1Base, getApiHeaders } from '../services/api';
+import { API_BASE, getApiBase, getApiHeaders } from '../services/api';
 import { Badge } from '../components/ui/Badge';
 import { Panel } from '../components/ui/Panel';
 
@@ -34,24 +34,39 @@ interface QCResult {
 
 export const IntakePanel: React.FC<IntakePanelProps> = ({ onStudyLoaded }) => {
   const [file, setFile] = useState<File | null>(null);
-  const [folderFiles, setFolderFiles] = useState<File[]>([]);
   const [isUploading, setIsUploading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [result, setResult] = useState<QCResult | null>(null);
   const [dragOver, setDragOver] = useState<boolean>(false);
   const [isExampleLoading, setIsExampleLoading] = useState<boolean>(false);
   const [exampleStatus, setExampleStatus] = useState<string | null>(null);
+  const [exampleList, setExampleList] = useState<Array<{ filename: string; seriesuid: string; subset: string; split?: string }>>([]);
+  const [selectedExample, setSelectedExample] = useState<string>('');
   const [isLimitExceeded, setIsLimitExceeded] = useState<boolean>(false);
   const [isDetecting, setIsDetecting] = useState<boolean>(false);
   const [detectResult, setDetectResult] = useState<{
     study_id: string;
     nodule_count: number;
     processing_time_ms: number;
+    detector_backend?: string;
+    detector_display_name?: string;
     status: string;
     review_assignment?: { assigned_reader?: string; priority?: string };
   } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const folderInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const base = getApiBase();
+    fetch(`${base}/examples`, { headers: getApiHeaders() })
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (data && Array.isArray(data.examples) && data.examples.length > 0) {
+          setExampleList(data.examples);
+          setSelectedExample(data.examples[0].filename);
+        }
+      })
+      .catch(() => { });
+  }, []);
 
   const handleLoadExample = async () => {
     setIsExampleLoading(true);
@@ -61,14 +76,19 @@ export const IntakePanel: React.FC<IntakePanelProps> = ({ onStudyLoaded }) => {
     try {
       const base = getApiBase();
       const headers = getApiHeaders({ 'Content-Type': 'application/json' });
-      const exRes = await fetch(`${base}/examples`, { headers: getApiHeaders() });
-      if (!exRes.ok) throw new Error(`Failed to list example scans (${exRes.status})`);
-      const exData = await exRes.json();
-      if (!exData.examples || exData.examples.length === 0) {
-        throw new Error(exData.message || 'No example scans found under LUNA16_DATA_DIR on the backend.');
+      let list = exampleList;
+      if (list.length === 0) {
+        const exRes = await fetch(`${base}/examples`, { headers: getApiHeaders() });
+        if (!exRes.ok) throw new Error(`Failed to list example scans (${exRes.status})`);
+        const exData = await exRes.json();
+        if (!exData.examples || exData.examples.length === 0) {
+          throw new Error(exData.message || 'No example scans found under LUNA16_DATA_DIR on the backend.');
+        }
+        list = exData.examples;
+        setExampleList(list);
       }
-      const targetScan = exData.examples[0];
-      setExampleStatus(`Ingesting ${targetScan.filename}…`);
+      const targetScan = list.find(e => e.filename === selectedExample) || list[0];
+      setExampleStatus(`Ingesting ${targetScan.filename} (${targetScan.split || 'unknown'})…`);
       const postRes = await fetch(`${base}/examples`, {
         method: 'POST',
         headers,
@@ -101,16 +121,6 @@ export const IntakePanel: React.FC<IntakePanelProps> = ({ onStudyLoaded }) => {
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       setFile(e.target.files[0]);
-      setFolderFiles([]);
-      setErrorMsg(null);
-      setIsLimitExceeded(false);
-    }
-  };
-
-  const handleFolderSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files.length > 0) {
-      setFolderFiles(Array.from(e.target.files));
-      setFile(null);
       setErrorMsg(null);
       setIsLimitExceeded(false);
     }
@@ -160,25 +170,19 @@ export const IntakePanel: React.FC<IntakePanelProps> = ({ onStudyLoaded }) => {
   };
 
   const handleRunDetection = async () => {
-    if (!file && folderFiles.length === 0) return;
+    if (!file) return;
     setIsDetecting(true);
     setErrorMsg(null);
     setIsLimitExceeded(false);
     setDetectResult(null);
 
     const formData = new FormData();
-    if (folderFiles.length > 0) {
-      for (const f of folderFiles) {
-        formData.append('files', f, (f as any).webkitRelativePath || f.name);
-      }
-    } else if (file) {
-      formData.append('file', file);
-    }
+    formData.append('file', file);
 
     try {
-      const v1Base = getApiV1Base();
+      const base = getApiBase();
       const headers = getApiHeaders();
-      const response = await fetch(`${v1Base}/detect-nodules`, {
+      const response = await fetch(`${base}/detect-nodules`, {
         method: 'POST',
         headers,
         body: formData,
@@ -247,6 +251,31 @@ export const IntakePanel: React.FC<IntakePanelProps> = ({ onStudyLoaded }) => {
                 ✓ {exampleStatus}
               </div>
             )}
+            {exampleList.length > 0 && (
+              <div style={{ marginTop: '8px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <select
+                  aria-label="Select example scan"
+                  value={selectedExample || exampleList[0].filename}
+                  onChange={(e) => setSelectedExample(e.target.value)}
+                  style={{ fontSize: '12px', padding: '4px 8px', borderRadius: 'var(--radius)', border: '1px solid var(--border)', background: 'var(--bg-panel)', color: 'var(--text-main)' }}
+                >
+                  {exampleList.slice(0, 20).map(ex => (
+                    <option key={ex.filename} value={ex.filename}>
+                      [{(ex.split || 'unknown').toUpperCase()}] {ex.subset}/{ex.filename}
+                    </option>
+                  ))}
+                </select>
+                {(() => {
+                  const cur = exampleList.find(e => e.filename === selectedExample) || exampleList[0];
+                  const sp = cur?.split || 'unknown';
+                  return (
+                    <Badge variant={sp === 'test' ? 'success' : sp === 'validation' ? 'warning' : 'neutral'}>
+                      {sp === 'test' ? 'TEST (Held-out)' : sp.toUpperCase()}
+                    </Badge>
+                  );
+                })()}
+              </div>
+            )}
           </div>
           <button
             onClick={handleLoadExample}
@@ -294,37 +323,21 @@ export const IntakePanel: React.FC<IntakePanelProps> = ({ onStudyLoaded }) => {
               transition: 'border-color 0.2s',
             }}
           >
-              <input
-                type="file"
-                ref={fileInputRef}
-                onChange={handleFileSelect}
-                accept=".zip,.dcm,.tar.gz,.mhd"
-                style={{ display: 'none' }}
-              />
-              <input
-                type="file"
-                ref={folderInputRef}
-                onChange={handleFolderSelect}
-                {...({ webkitdirectory: '', directory: '' } as any)}
-                style={{ display: 'none' }}
-              />
+            <input
+              type="file"
+              ref={fileInputRef}
+              onChange={handleFileSelect}
+              accept=".zip,.dcm,.tar.gz,.mhd"
+              style={{ display: 'none' }}
+            />
             <Upload size={32} color="var(--accent)" />
             <div>
               <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-main)' }}>
-                {folderFiles.length > 0
-                  ? `${folderFiles.length} DICOM/CT files selected from folder`
-                  : (file ? file.name : 'Select or drag & drop thoracic CT DICOM archive (.zip) or slice (.dcm)')}
+                {file ? file.name : 'Select or drag & drop thoracic CT DICOM archive (.zip) or slice (.dcm)'}
               </div>
               <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                {file ? `${(file.size / (1024 * 1024)).toFixed(2)} MB · Click to choose different file` : 'Supports multi-slice DICOM series, folder uploads, volumetric archives, and LUNA16/LIDC archives'}
+                {file ? `${(file.size / (1024 * 1024)).toFixed(2)} MB · Click to choose different file` : 'Supports multi-slice DICOM series, volumetric archives, and LUNA16/LIDC archives'}
               </div>
-              <button
-                type="button"
-                onClick={(e) => { e.stopPropagation(); folderInputRef.current?.click(); }}
-                style={{ marginTop: '8px', padding: '4px 10px', fontSize: '11px', borderRadius: 'var(--radius)', border: '1px solid var(--border)', background: 'var(--bg-surface)', color: 'var(--text-main)', cursor: 'pointer' }}
-              >
-                Or Select DICOM Folder
-              </button>
             </div>
           </div>
 
@@ -355,7 +368,7 @@ export const IntakePanel: React.FC<IntakePanelProps> = ({ onStudyLoaded }) => {
               </button>
               <button
                 onClick={handleRunDetection}
-                disabled={(!file && folderFiles.length === 0) || isDetecting || isUploading}
+                disabled={!file || isDetecting || isUploading}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -363,11 +376,11 @@ export const IntakePanel: React.FC<IntakePanelProps> = ({ onStudyLoaded }) => {
                   padding: '8px 18px',
                   borderRadius: 'var(--radius)',
                   border: 'none',
-                  background: (!file && folderFiles.length === 0) || isDetecting || isUploading ? 'var(--border)' : 'var(--accent)',
+                  background: !file || isDetecting || isUploading ? 'var(--border)' : 'var(--accent)',
                   color: '#ffffff',
                   fontWeight: 600,
                   fontSize: '13px',
-                  cursor: (!file && folderFiles.length === 0) || isDetecting || isUploading ? 'not-allowed' : 'pointer',
+                  cursor: !file || isDetecting || isUploading ? 'not-allowed' : 'pointer',
                 }}
               >
                 {isDetecting ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
@@ -433,6 +446,9 @@ export const IntakePanel: React.FC<IntakePanelProps> = ({ onStudyLoaded }) => {
               </div>
               <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                 Study ID: <span style={{ fontFamily: 'var(--font-mono)' }}>{detectResult.study_id}</span>
+                {(detectResult.detector_display_name || detectResult.detector_backend) && (
+                  <> · Detector: <strong>{detectResult.detector_display_name || detectResult.detector_backend}</strong></>
+                )}
                 {detectResult.review_assignment?.assigned_reader && (
                   <> · Auto-assigned to <strong>{detectResult.review_assignment.assigned_reader}</strong></>
                 )}

@@ -39,9 +39,9 @@ export const WorkstationPanel: React.FC<WorkstationPanelProps> = ({ onSelectStud
     nodule_count: number;
   }>>([]);
   const [readers, setReaders] = useState<string[]>([
-    'Dr. Sarah Chen, MD',
-    'Dr. James Park, MD',
-    'Dr. Priya Sharma, MD',
+    'REVIEWER-SLOT-01',
+    'REVIEWER-SLOT-02',
+    'REVIEWER-SLOT-03',
   ]);
 
   const loadTaskQueue = () => {

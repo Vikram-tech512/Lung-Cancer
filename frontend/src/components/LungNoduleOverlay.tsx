@@ -159,7 +159,7 @@ export const LungNoduleOverlay: React.FC<LungNoduleOverlayProps> = ({
           </button>
 
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '11px', color: 'var(--text-muted)' }}>
-            <span>Confidence ≥ {(confidenceThreshold * 100).toFixed(0)}%</span>
+            <span>Measured model estimate · Confidence ≥ {(confidenceThreshold * 100).toFixed(0)}%</span>
             <input
               type="range"
               min={0}

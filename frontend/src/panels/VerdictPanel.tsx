@@ -24,11 +24,11 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({ noduleId, studyId = 
   const [loading, setLoading] = useState<boolean>(true);
   const [assignedLungRads, setAssignedLungRads] = useState<string>('Lung-RADS 4A (Suspicious)');
   const [clinicianImpression, setClinicianImpression] = useState<string>('');
-  const [readerName, setReaderName] = useState<string>('Dr. Sarah Chen, MD');
+  const [readerName, setReaderName] = useState<string>('REVIEWER-SLOT-01');
   const [availableReaders, setAvailableReaders] = useState<string[]>([
-    'Dr. Sarah Chen, MD',
-    'Dr. James Park, MD',
-    'Dr. Priya Sharma, MD',
+    'REVIEWER-SLOT-01',
+    'REVIEWER-SLOT-02',
+    'REVIEWER-SLOT-03',
   ]);
   const [assignmentStatus, setAssignmentStatus] = useState<string | null>(null);
   const [isSignedOff, setIsSignedOff] = useState<boolean>(false);
