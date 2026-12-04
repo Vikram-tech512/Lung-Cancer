@@ -21,8 +21,8 @@ def client():
 
 
 def test_detect_nodules_missing_files(client):
-    """POST /api/v1/detect-nodules without a file must return 400 with a clear message."""
-    res = client.post("/api/v1/detect-nodules")
+    """POST /api/v2/detect-nodules without a file must return 400 with a clear message."""
+    res = client.post("/api/v2/detect-nodules")
     assert res.status_code == 400
     assert "no dicom file" in res.json()["detail"].lower()
 
@@ -34,7 +34,7 @@ def test_detect_nodules_empty_zip(client):
         pass
     buf.seek(0)
     res = client.post(
-        "/api/v1/detect-nodules",
+        "/api/v2/detect-nodules",
         files={"file": ("empty.zip", buf.getvalue(), "application/zip")},
     )
     assert res.status_code == 400
@@ -47,7 +47,7 @@ def test_detect_nodules_corrupted_dicom(client):
         zf.writestr("corrupt.dcm", b"NOT_A_VALID_DICOM_STREAM")
     buf.seek(0)
     res = client.post(
-        "/api/v1/detect-nodules",
+        "/api/v2/detect-nodules",
         files={"file": ("corrupt.zip", buf.getvalue(), "application/zip")},
     )
     assert res.status_code == 400
@@ -79,7 +79,7 @@ def test_detect_nodules_happy_path_and_task_auto_assignment(client):
         upload_name = "synthetic_detect.zip"
 
     res = client.post(
-        "/api/v1/detect-nodules",
+        "/api/v2/detect-nodules",
         files={"file": (upload_name, buf.getvalue(), "application/zip")},
     )
     assert res.status_code == 200
@@ -110,14 +110,14 @@ def test_detect_nodules_happy_path_and_task_auto_assignment(client):
     # Reassign and sign off
     assign_res = client.post(
         f"/api/v2/study/{study_id}/assign",
-        json={"assigned_reader": "Dr. James Park, MD", "priority": "URGENT_REVIEW", "status": "IN_PROGRESS"},
+        json={"assigned_reader": "REVIEWER-SLOT-02", "priority": "URGENT_REVIEW", "status": "IN_PROGRESS"},
     )
     assert assign_res.status_code == 200
-    assert assign_res.json()["assignment"]["assigned_reader"] == "Dr. James Park, MD"
+    assert assign_res.json()["assignment"]["assigned_reader"] == "REVIEWER-SLOT-02"
 
     sign_res = client.post(
         f"/api/v2/study/{study_id}/report/sign-off",
-        json={"lung_rads": "Lung-RADS 4A (Suspicious)", "reader_name": "Dr. James Park, MD", "clinician_impression": "Verified."},
+        json={"lung_rads": "Lung-RADS 4A (Suspicious)", "reader_name": "REVIEWER-SLOT-02", "clinician_impression": "Verified."},
     )
     assert sign_res.status_code == 200
     assert sign_res.json()["status"] == "SIGNED_OFF"
@@ -144,4 +144,126 @@ def test_detect_nodules_folder_upload_and_trailing_slash(client):
     data = res.json()
     assert data["detector_backend"] in ("heuristic_log_dog", "nndetection")
     assert data["status"] == "PRELIMINARY — requires clinician review"
+
+
+def test_detect_nodules_auth_and_cors(client, monkeypatch):
+    """/api/v2/detect-nodules enforces API_ACCESS_TOKEN and responds to CORS preflight."""
+    monkeypatch.setenv("API_ACCESS_TOKEN", "detect-secret-123")
+    res_unauth = client.post("/api/v2/detect-nodules")
+    assert res_unauth.status_code == 401
+
+    res_auth = client.post("/api/v2/detect-nodules", headers={"X-API-Key": "detect-secret-123"})
+    assert res_auth.status_code == 400  # passed auth, missing file
+
+    opt_res = client.options(
+        "/api/v2/detect-nodules",
+        headers={"Origin": "https://my-app.vercel.app", "Access-Control-Request-Method": "POST"},
+    )
+    assert opt_res.status_code in (200, 204)
+    assert "access-control-allow-origin" in opt_res.headers
+
+
+def test_detector_naming_honest_fallback(client):
+    """Requesting nnDetection when unavailable must report the fallback detector that actually ran."""
+    ds = create_synthetic_slice(z_pos=0.0, manufacturer="SIEMENS", slice_thickness=2.0)
+    ds.PhotometricInterpretation = "MONOCHROME2"
+    ds.SamplesPerPixel = 1
+    s_buf = io.BytesIO()
+    ds.save_as(s_buf, write_like_original=False)
+
+    res = client.post(
+        "/api/v2/detect-nodules",
+        files={"file": ("slice_000.dcm", s_buf.getvalue(), "application/dicom")},
+        data={"requested_detector": "nndetection"},
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert data["detector_backend"] == "heuristic_log_dog"
+    assert "Heuristic" in data["detector_display_name"]
+
+
+def test_annotated_luna16_scan_localization():
+    """Detector centroid on an annotated LUNA16 scan matches known ground-truth world coordinates."""
+    import csv
+    import math
+    from backend.dicom.loader import DICOMLoader
+    from backend.pipeline.stages.detection import DetectionStage
+
+    series_uid = "1.3.6.1.4.1.14519.5.2.1.6279.6001.134996872583497382954024478441"
+    mhd_path = Path(f"data/LUNA16/subset0/{series_uid}.mhd")
+    ann_path = Path("data/LUNA16/annotations.csv")
+    if not mhd_path.is_file() or not ann_path.is_file():
+        pytest.skip("LUNA16 subset0 sample or annotations.csv not on disk")
+
+    with open(ann_path, "r", encoding="utf-8") as f:
+        gt_rows = [r for r in csv.DictReader(f) if r["seriesuid"] == series_uid]
+    assert len(gt_rows) > 0
+    gt_xyz = (float(gt_rows[0]["coordX"]), float(gt_rows[0]["coordY"]), float(gt_rows[0]["coordZ"]))
+
+    vol_hu, spacing_zyx, meta = DICOMLoader.load_mhd(mhd_path)
+    origin_xyz = meta["OriginXYZ"]
+    detector = DetectionStage(max_candidates=100)
+    cands = detector.detect_candidates(volume=vol_hu, raw_volume=vol_hu, spacing=spacing_zyx)
+    assert len(cands) > 0
+
+    dists = []
+    for c in cands:
+        cz, cy, cx = c["centroid_zyx"]
+        wx = origin_xyz[0] + cx * spacing_zyx[2]
+        wy = origin_xyz[1] + cy * spacing_zyx[1]
+        wz = origin_xyz[2] + cz * spacing_zyx[0]
+        dists.append(math.sqrt((wx - gt_xyz[0]) ** 2 + (wy - gt_xyz[1]) ** 2 + (wz - gt_xyz[2]) ** 2))
+    assert min(dists) < 5.0
+
+
+def test_review_assignment_empty_db_migration_and_no_pii(tmp_path, monkeypatch):
+    """Startup migration creates review_assignments on an empty DB and READERS contains no PII."""
+    monkeypatch.setenv("ENVIRONMENT", "test")
+    monkeypatch.setenv("SECRET_KEY", "test-secret")
+    from sqlalchemy import create_engine, inspect
+    from sqlalchemy.orm import sessionmaker
+    from backend.database.models import ReviewAssignment, ensure_review_assignment_schema
+    from backend.api.service import READERS
+
+    for r in READERS:
+        assert "@" not in r
+        assert not r.startswith("Dr.")
+
+    db_path = tmp_path / "empty.db"
+    eng = create_engine(f"sqlite:///{db_path.as_posix()}", connect_args={"check_same_thread": False})
+    ensure_review_assignment_schema(eng)
+
+    inspector = inspect(eng)
+    assert "review_assignments" in inspector.get_table_names()
+
+    Session = sessionmaker(bind=eng)
+    with Session() as db:
+        row = ReviewAssignment(study_id="CASE-EMPTY-DB", assigned_reader=READERS[0], status="PENDING_REVIEW")
+        db.add(row)
+        db.commit()
+        fetched = db.query(ReviewAssignment).filter_by(study_id="CASE-EMPTY-DB").first()
+        assert fetched is not None
+        assert fetched.assigned_reader == READERS[0]
+
+
+def test_folder_upload_validation_limits(client):
+    """Folder upload rejects path traversal, unsupported file types, and >500 files."""
+    res_trav = client.post(
+        "/api/v2/detect-nodules",
+        files=[("files", ("../../etc/passwd.dcm", b"dummy", "application/dicom"))],
+    )
+    assert res_trav.status_code == 400
+    assert "path traversal" in res_trav.json()["detail"].lower()
+
+    res_bad_ext = client.post(
+        "/api/v2/detect-nodules",
+        files=[("files", ("study/notes.txt", b"not a dicom", "text/plain"))],
+    )
+    assert res_bad_ext.status_code == 400
+    assert "unsupported file type" in res_bad_ext.json()["detail"].lower()
+
+    many_files = [("files", (f"study/slice_{i:03d}.dcm", b"x", "application/dicom")) for i in range(501)]
+    res_count = client.post("/api/v2/detect-nodules", files=many_files)
+    assert res_count.status_code == 400
+    assert "too many files" in res_count.json()["detail"].lower()
 

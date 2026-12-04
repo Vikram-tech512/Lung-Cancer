@@ -137,10 +137,10 @@ READERS: List[str] = [
     r.strip()
     for r in os.getenv(
         "READER_POOL",
-        "Dr. Sarah Chen, MD,Dr. James Park, MD,Dr. Priya Sharma, MD",
+        "REVIEWER-SLOT-01,REVIEWER-SLOT-02,REVIEWER-SLOT-03",
     ).split(",")
     if r.strip()
-] or ["Dr. Sarah Chen, MD", "Dr. James Park, MD", "Dr. Priya Sharma, MD"]
+] or ["REVIEWER-SLOT-01", "REVIEWER-SLOT-02", "REVIEWER-SLOT-03"]
 
 REVIEW_ESCALATION_MINUTES: float = float(os.getenv("REVIEW_ESCALATION_MINUTES", "30"))
 
@@ -190,6 +190,8 @@ def auto_assign_review(
         "escalated_at": existing.get("escalated_at") if existing else None,
         "nodule_count": nodule_count,
         "notes": notes,
+        "simulated": True,
+        "assignment_notice": "Simulated reader assignment: no real reviewers",
     }
     REVIEW_ASSIGNMENTS[study_id] = assignment
 
@@ -211,8 +213,8 @@ def auto_assign_review(
 
     try:
         from backend.database.database import SessionLocal, engine
-        from backend.database.models import ReviewAssignment
-        ReviewAssignment.__table__.create(bind=engine, checkfirst=True)
+        from backend.database.models import ReviewAssignment, ensure_review_assignment_schema
+        ensure_review_assignment_schema(engine)
         with SessionLocal() as db:
             db_obj = db.query(ReviewAssignment).filter(ReviewAssignment.study_id == study_id).first()
             if db_obj:
@@ -648,7 +650,12 @@ def _download_checkpoint_if_configured(ckpt_path: Path, url_env_var: str) -> boo
 
 @app.on_event("startup")
 def verify_checkpoints_on_startup():
-    """Verifies that model weight checkpoints exist in checkpoints_3d at service boot; emits warning if missing."""
+    """Verifies model weight checkpoints and ensures DB schema migrations on startup."""
+    try:
+        from backend.database.models import ensure_review_assignment_schema
+        ensure_review_assignment_schema()
+    except Exception as exc:
+        logger.warning(f"[STARTUP] ReviewAssignment schema check failed: {exc}")
     ckpt_dir = Path(os.getenv("CHECKPOINT_DIR", "checkpoints_3d"))
     weights_mapping = {
         "resnet3d_luna16_best.pt": "WEIGHTS_URL_ORIGINAL",
@@ -875,14 +882,37 @@ def list_example_scans():
     if not mhd_files:
         mhd_files = sorted(list(luna_path.glob("*.mhd")))
 
+    # Load split labels from results/split_manifest.json if available
+    split_lookup: Dict[str, str] = {}
+    manifest_path = Path(os.getenv("SPLIT_MANIFEST_PATH", "results/split_manifest.json"))
+    if manifest_path.is_file():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            scans = manifest.get("scans", {})
+            for uid in scans.get("test_scans", []):
+                split_lookup[str(uid)] = "test"
+            for uid in scans.get("val_scans", []):
+                split_lookup[str(uid)] = "validation"
+            for uid in scans.get("train_scans", []):
+                split_lookup[str(uid)] = "train"
+        except Exception as exc:
+            logger.warning(f"Could not parse split_manifest.json: {exc}")
+
+    split_order = {"test": 0, "validation": 1, "train": 2, "unknown": 3}
+
     examples = []
     for f in mhd_files:
+        uid = f.stem
+        split_label = split_lookup.get(uid) or split_lookup.get(f.name) or "unknown"
         examples.append({
             "filename": f.name,
-            "seriesuid": f.stem,
+            "seriesuid": uid,
             "subset": f.parent.name if f.parent.name.startswith("subset") else "root",
+            "split": split_label,
             "relative_path": str(f.relative_to(luna_path)).replace("\\", "/"),
         })
+
+    examples.sort(key=lambda item: (split_order.get(item["split"], 3), item["filename"]))
 
     return {
         "examples": examples,
@@ -2532,14 +2562,18 @@ async def analyze_with_ai(
 
 
 MAX_DETECT_ARCHIVE_BYTES = 500 * 1024 * 1024  # 500 MB
+MAX_DETECT_FILE_COUNT = 500
+ALLOWED_DETECT_EXTENSIONS = {".zip", ".dcm", ".mhd", ".raw", ".zraw", ""}
 
 
+@app.post("/api/v2/detect-nodules", tags=["Detection"])
+@app.post("/api/v2/detect-nodules/", tags=["Detection"])
 @app.post("/api/v1/detect-nodules", tags=["Detection"])
 @app.post("/api/v1/detect-nodules/", tags=["Detection"])
-@app.post("/api/v2/detect-nodules", tags=["Detection"])
-async def detect_nodules_v1(
+async def detect_nodules_v2(
     file: Optional[UploadFile] = File(None),
     files: Optional[List[UploadFile]] = File(None),
+    requested_detector: Optional[str] = Form(None),
 ):
     """End-to-end nodule detection endpoint:
     Accepts a .zip archive of DICOM slices, a folder of .dcm/.mhd files (`files`),
@@ -2559,6 +2593,11 @@ async def detect_nodules_v1(
             status_code=400,
             detail="No DICOM file or archive provided. Please upload a .zip archive of DICOM slices, a folder of .dcm/.mhd files, or a .dcm file."
         )
+    if len(upload_items) > MAX_DETECT_FILE_COUNT:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Too many files uploaded ({len(upload_items)}). Maximum allowed per upload is {MAX_DETECT_FILE_COUNT}."
+        )
 
     import zipfile
     import tempfile
@@ -2571,6 +2610,19 @@ async def detect_nodules_v1(
     try:
         total_bytes = 0
         for up in upload_items:
+            raw_name = up.filename or "slice_001.dcm"
+            if ".." in raw_name or raw_name.startswith(("/", "\\")) or (len(raw_name) > 1 and raw_name[1] == ":"):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Illegal path traversal in uploaded filename."
+                )
+            ext = Path(raw_name).suffix.lower()
+            if ext not in ALLOWED_DETECT_EXTENSIONS:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Unsupported file type '{ext}' in upload; only DICOM (.dcm), MetaImage (.mhd/.raw), and .zip archives are accepted."
+                )
+
             content = await up.read()
             if not content:
                 if len(upload_items) == 1:
@@ -2589,14 +2641,20 @@ async def detect_nodules_v1(
                         if not str(target_path).startswith(str(temp_dir.resolve())):
                             raise HTTPException(status_code=400, detail="Malformed archive contains illegal path traversal.")
                         if not member.is_dir():
+                            m_ext = Path(member.filename).suffix.lower()
+                            if m_ext not in {".dcm", ".mhd", ".raw", ".zraw", ""}:
+                                raise HTTPException(
+                                    status_code=400,
+                                    detail=f"Unsupported file type '{m_ext}' inside archive; only DICOM (.dcm) and MetaImage (.mhd/.raw) files are accepted."
+                                )
                             target_path.parent.mkdir(parents=True, exist_ok=True)
                             with zf.open(member) as src, open(target_path, "wb") as dst:
                                 shutil.copyfileobj(src, dst)
             else:
-                rel_name = (up.filename or "slice_001.dcm").replace("\\", "/").lstrip("/")
+                rel_name = raw_name.replace("\\", "/").lstrip("/")
                 target_path = (temp_dir / rel_name).resolve()
                 if not str(target_path).startswith(str(temp_dir.resolve())):
-                    target_path = temp_dir / Path(rel_name).name
+                    raise HTTPException(status_code=400, detail="Illegal path traversal in uploaded filename.")
                 target_path.parent.mkdir(parents=True, exist_ok=True)
                 with open(target_path, "wb") as dst:
                     dst.write(content)
@@ -2756,13 +2814,15 @@ async def detect_nodules_v1(
             volume_manager.register_volume(study_id, vol_obj)
 
         # Run 3D candidate detection (nnDetection if available, else LoG/DoG fallback)
-        detector = DetectionStage(max_candidates=100)
+        use_nndet = requested_detector != "heuristic_log_dog"
+        detector = DetectionStage(max_candidates=100, use_nndetection=use_nndet)
         candidates = detector.detect_candidates(
             volume=vol_hu,
             raw_volume=vol_hu,
             spacing=spacing_zyx,
         )
         detector_backend = detector.last_backend_used
+        detector_display_name = "nnDetection 3D" if detector_backend == "nndetection" else "Heuristic Multi-Scale LoG/DoG"
         model_ver = "nndetection_v1" if detector_backend == "nndetection" else "heuristic_log_dog_v1"
 
         nodules_out: List[Dict[str, Any]] = []
@@ -2839,6 +2899,7 @@ async def detect_nodules_v1(
             "nodules": nodules_out,
             "processing_time_ms": elapsed_ms,
             "detector_backend": detector_backend,
+            "detector_display_name": detector_display_name,
             "status": "PRELIMINARY — requires clinician review",
             "review_assignment": assignment,
             "disclaimer": RESEARCH_BANNER,
@@ -2867,6 +2928,8 @@ def get_task_queue(reader: Optional[str] = None, status_filter: Optional[str] = 
         "tasks": tasks,
         "readers": READERS,
         "escalation_minutes": REVIEW_ESCALATION_MINUTES,
+        "simulated": True,
+        "assignment_notice": "Simulated reader assignment: no real reviewers",
     }
 
 
@@ -2889,7 +2952,12 @@ def assign_study_review(study_id: str, payload: StudyAssignRequest):
         status=payload.status,
         notes=payload.notes,
     )
-    return {"status": "success", "assignment": assignment}
+    return {
+        "status": "success",
+        "simulated": True,
+        "assignment_notice": "Simulated reader assignment: no real reviewers",
+        "assignment": assignment,
+    }
 
 
 class ReportSignOffRequest(BaseModel):

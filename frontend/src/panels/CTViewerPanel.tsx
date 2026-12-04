@@ -5,7 +5,7 @@ import {
   Info, Loader2, Upload, Activity, Clock, DollarSign, Database,
   Layers, ChevronRight, ChevronDown, CheckCircle2, XCircle, Sparkles
 } from 'lucide-react';
-import { API_BASE, api } from '../services/api';
+import { API_BASE, api, fetchProtectedSliceBlobUrl, getApiBase, getApiHeaders } from '../services/api';
 import { Badge } from '../components/ui/Badge';
 import { LungNoduleOverlay } from '../components/LungNoduleOverlay';
 import { calculateMultiplanarLocalization } from '../utils/coordinateTransforms';
@@ -105,10 +105,34 @@ export const CTViewerPanel: React.FC<CTViewerPanelProps> = ({
   const [activeBottomTab, setActiveBottomTab] = useState<'report' | 'usage' | 'longitudinal'>('report');
   const [longitudinalData, setLongitudinalData] = useState<any>(null);
   const [doctorSigned, setDoctorSigned] = useState<boolean>(false);
-  const [signerName, setSignerName] = useState<string>('Dr. Sarah Chen, MD');
+  const [signerName, setSignerName] = useState<string>('REVIEWER-SLOT-01');
+  const [benchmarkSummary, setBenchmarkSummary] = useState<{
+    recall?: number;
+    medianErrorMm?: number;
+    cpmFroc?: number;
+  } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const imageObjRef = useRef<HTMLImageElement | null>(null);
+  const [sliceAuthRequired, setSliceAuthRequired] = useState<boolean>(false);
+
+  useEffect(() => {
+    const base = getApiBase();
+    fetch(`${base}/benchmark`, { headers: getApiHeaders() })
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (data && data.status === 'available' && data.metrics) {
+          const det = data.metrics.detector_recall || {};
+          const loc = data.localization || {};
+          setBenchmarkSummary({
+            recall: typeof det.recall_at_400 === 'number' ? det.recall_at_400 : undefined,
+            medianErrorMm: typeof loc.median_localization_error_mm === 'number' ? loc.median_localization_error_mm : undefined,
+            cpmFroc: typeof data.metrics.primary_metrics?.cpm_nodule_froc === 'number' ? data.metrics.primary_metrics.cpm_nodule_froc : undefined,
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // 1. Fetch available studies and held-out benchmark
   useEffect(() => {
@@ -212,36 +236,78 @@ export const CTViewerPanel: React.FC<CTViewerPanelProps> = ({
   // 3. Load genuine slice image from backend volume
   useEffect(() => {
     let active = true;
+    let objectUrl: string | null = null;
     setSliceLoading(true);
+    setSliceAuthRequired(false);
 
-    const metaUrl = `${API_BASE}/study/${encodeURIComponent(activeStudyId)}/slice/${sliceIndex}?plane=${viewingPlane}&window=${windowPreset}`;
-    fetch(metaUrl)
-      .then(res => res.ok ? res.json() : null)
-      .then(meta => {
-        if (!active || !meta) return;
+    const base = getApiBase();
+    const metaUrl = `${base}/study/${encodeURIComponent(activeStudyId)}/slice/${sliceIndex}?plane=${viewingPlane}&window=${windowPreset}`;
+    fetch(metaUrl, { headers: getApiHeaders() })
+      .then(async res => {
+        if (res.status === 401) {
+          if (active) setSliceAuthRequired(true);
+          return null;
+        }
+        return res.ok ? res.json() : null;
+      })
+      .then(async meta => {
+        if (!active || !meta) {
+          if (active) setSliceLoading(false);
+          return;
+        }
         setSliceHash(meta.slice_hash || '');
         if (meta.total_slices) setTotalSlices(meta.total_slices);
 
-        const imgUrl = `${API_BASE}/study/${encodeURIComponent(activeStudyId)}/slice/${sliceIndex}/render?plane=${viewingPlane}&window=${windowPreset}`;
+        const imgUrl = `${base}/study/${encodeURIComponent(activeStudyId)}/slice/${sliceIndex}/render?plane=${viewingPlane}&window=${windowPreset}`;
+        const sliceRes = await fetchProtectedSliceBlobUrl(imgUrl);
+        if (sliceRes.authRequired) {
+          if (active) {
+            setSliceAuthRequired(true);
+            setSliceLoading(false);
+          }
+          return;
+        }
+        if (!sliceRes.objectUrl) {
+          if (active) setSliceLoading(false);
+          return;
+        }
+        if (!active) {
+          URL.revokeObjectURL(sliceRes.objectUrl);
+          return;
+        }
+        objectUrl = sliceRes.objectUrl;
         const img = new Image();
-        img.crossOrigin = 'anonymous';
         img.onload = () => {
+          if (objectUrl) {
+            URL.revokeObjectURL(objectUrl);
+            objectUrl = null;
+          }
           if (!active) return;
           imageObjRef.current = img;
           setSliceLoading(false);
           drawCanvas();
         };
         img.onerror = () => {
+          if (objectUrl) {
+            URL.revokeObjectURL(objectUrl);
+            objectUrl = null;
+          }
           if (!active) return;
           setSliceLoading(false);
         };
-        img.src = imgUrl;
+        img.src = objectUrl;
       })
       .catch(() => {
         if (active) setSliceLoading(false);
       });
 
-    return () => { active = false; };
+    return () => {
+      active = false;
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+        objectUrl = null;
+      }
+    };
   }, [activeStudyId, sliceIndex, viewingPlane, windowPreset]);
 
   // 4. On-demand Grad-CAM computation when candidate nodule selected
@@ -787,7 +853,14 @@ export const CTViewerPanel: React.FC<CTViewerPanelProps> = ({
             {(['axial', 'coronal', 'sagittal'] as ViewingPlane[]).map(plane => (
               <button
                 key={plane}
-                onClick={() => setViewingPlane(plane)}
+                onClick={() => {
+                  setViewingPlane(plane);
+                  const sel = findings.find(f => f.nodule_id === selectedFindingId);
+                  if (sel && Array.isArray(sel.center_zyx) && sel.center_zyx.length >= 3) {
+                    const idx = plane === 'axial' ? sel.center_zyx[0] : plane === 'coronal' ? sel.center_zyx[1] : sel.center_zyx[2];
+                    if (Number.isFinite(idx)) setSliceIndex(Math.round(idx));
+                  }
+                }}
                 style={{
                   padding: '4px 10px',
                   fontSize: '11px',
@@ -883,6 +956,24 @@ export const CTViewerPanel: React.FC<CTViewerPanelProps> = ({
               BLIND READ MODE ACTIVE — AI OVERLAYS HIDDEN
             </div>
           )}
+          {sliceAuthRequired && (
+            <div style={{
+              position: 'absolute',
+              top: 44,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              background: 'rgba(127, 29, 29, 0.92)',
+              border: '1px solid #ef4444',
+              color: '#fecaca',
+              padding: '6px 14px',
+              borderRadius: '4px',
+              fontSize: '12px',
+              fontWeight: 600,
+              zIndex: 12
+            }}>
+              Access key required (HTTP 401) — configure X-API-Key in header settings
+            </div>
+          )}
           <canvas
             ref={canvasRef}
             width={512}
@@ -940,6 +1031,11 @@ export const CTViewerPanel: React.FC<CTViewerPanelProps> = ({
             <div>Slice: <span style={{ color: '#38bdf8' }}>{sliceIndex + 1}</span> / {totalSlices} ({sliceThickness.toFixed(2)}mm)</div>
             <div>Voxel HU: <span style={{ color: cursorHU !== null && cursorHU > 0 ? '#f87171' : '#38bdf8', fontWeight: 700 }}>{cursorHU !== null ? `${cursorHU} HU` : '--'}</span></div>
             <div>Pos: [{cursorPos.z}, {cursorPos.y}, {cursorPos.x}]</div>
+            <div style={{ color: '#94a3b8' }}>
+              Location: Measured model estimate
+              {benchmarkSummary?.cpmFroc !== undefined && ` · FROC CPM ${benchmarkSummary.cpmFroc.toFixed(3)}`}
+              {benchmarkSummary?.medianErrorMm !== undefined && ` · Med err ${benchmarkSummary.medianErrorMm.toFixed(2)}mm`}
+            </div>
           </div>
 
           {/* Slice Scroll Slider (Right vertical bar) */}

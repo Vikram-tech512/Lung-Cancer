@@ -65,7 +65,7 @@ export function getApiBase(): string {
     const clean = custom.replace(/\/+$/, '');
     return clean.endsWith('/api/v2') ? clean : `${clean}/api/v2`;
   }
-  if (import.meta.env.VITE_API_BASE_URL) {
+  if (import.meta.env?.VITE_API_BASE_URL) {
     const envBase = (import.meta.env.VITE_API_BASE_URL as string).trim().replace(/\/+$/, '');
     return envBase.endsWith('/api/v2') ? envBase : `${envBase}/api/v2`;
   }
@@ -83,6 +83,21 @@ export function getApiHeaders(extra: Record<string, string> = {}): Record<string
     headers['X-API-Key'] = apiKey;
   }
   return headers;
+}
+
+export async function fetchProtectedSliceBlobUrl(
+  url: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ objectUrl: string | null; authRequired: boolean; status: number }> {
+  const res = await fetchFn(url, { headers: getApiHeaders() });
+  if (res.status === 401) {
+    return { objectUrl: null, authRequired: true, status: 401 };
+  }
+  if (!res.ok) {
+    return { objectUrl: null, authRequired: false, status: res.status };
+  }
+  const blob = await res.blob();
+  return { objectUrl: URL.createObjectURL(blob), authRequired: false, status: res.status };
 }
 
 export let API_BASE: string = getApiBase();

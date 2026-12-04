@@ -106,13 +106,19 @@ class CTPreprocessingPipeline:
     and returns {"volume": ndarray, "spacing": tuple, "shape": tuple}.
     """
 
-    def __init__(self, device: str = "cpu", target_spacing: Tuple[float, float, float] = (1.0, 1.0, 1.0)):
+    def __init__(
+        self,
+        device: str = "cpu",
+        target_spacing: Tuple[float, float, float] = (1.0, 1.0, 1.0),
+        config: Optional[Any] = None,
+    ):
         self.device = device
         self.target_spacing = target_spacing
+        self.config = config
 
     def run(self, ctx: PipelineContext) -> Dict[str, Any]:
         from backend.preprocessing.ct_pipeline import CTPipeline
-        pipeline = CTPipeline(target_spacing=self.target_spacing)
+        pipeline = CTPipeline(target_spacing=self.target_spacing, config=self.config)
 
         vol = ctx.get("raw_volume")
         spacing = (1.0, 1.0, 1.0)

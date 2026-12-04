@@ -39,9 +39,9 @@ export const WorkstationPanel: React.FC<WorkstationPanelProps> = ({ onSelectStud
     nodule_count: number;
   }>>([]);
   const [readers, setReaders] = useState<string[]>([
-    'Dr. Sarah Chen, MD',
-    'Dr. James Park, MD',
-    'Dr. Priya Sharma, MD',
+    'REVIEWER-SLOT-01',
+    'REVIEWER-SLOT-02',
+    'REVIEWER-SLOT-03',
   ]);
 
   const loadTaskQueue = () => {
@@ -223,9 +223,9 @@ export const WorkstationPanel: React.FC<WorkstationPanelProps> = ({ onSelectStud
 
       {/* Radiologist Task Queue */}
       <div style={{ border: '1px solid var(--border)', background: 'var(--bg-panel)', padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: '8px' }} aria-label="Radiologist Task Queue">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <h3 style={{ margin: 0, fontSize: '13px', fontWeight: 600 }}>Clinician Review Task Queue ({taskQueue.length})</h3>
-          <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Auto-assigned on detection · PRELIMINARY findings require clinician verification</span>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
+          <h3 style={{ margin: 0, fontSize: '13px', fontWeight: 600 }}>Simulated Review Task Queue ({taskQueue.length})</h3>
+          <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Simulated reader assignment: no real reviewers · PRELIMINARY findings require clinician verification</span>
         </div>
         {taskQueue.length === 0 ? (
           <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>No pending review tasks queued.</div>
@@ -234,8 +234,8 @@ export const WorkstationPanel: React.FC<WorkstationPanelProps> = ({ onSelectStud
             <thead>
               <tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border)', color: 'var(--text-muted)' }}>
                 <th style={{ padding: '4px 6px' }}>Study ID</th>
-                <th style={{ padding: '4px 6px' }}>Priority</th>
-                <th style={{ padding: '4px 6px' }}>Assigned Reader</th>
+                <th style={{ padding: '4px 6px' }}>Mode</th>
+                <th style={{ padding: '4px 6px' }}>Assigned Slot</th>
                 <th style={{ padding: '4px 6px' }}>Status</th>
                 <th style={{ padding: '4px 6px' }}>Action</th>
               </tr>
@@ -245,7 +245,7 @@ export const WorkstationPanel: React.FC<WorkstationPanelProps> = ({ onSelectStud
                 <tr key={t.id} style={{ borderBottom: '1px solid var(--border)' }}>
                   <td style={{ padding: '6px', fontFamily: 'var(--font-mono)' }}>{t.study_id}</td>
                   <td style={{ padding: '6px' }}>
-                    <Badge variant={t.priority === 'URGENT_REVIEW' ? 'danger' : 'neutral'}>{t.priority}</Badge>
+                    <Badge variant="neutral">Simulated</Badge>
                   </td>
                   <td style={{ padding: '6px' }}>{t.assigned_reader}</td>
                   <td style={{ padding: '6px' }}>{t.status}</td>
