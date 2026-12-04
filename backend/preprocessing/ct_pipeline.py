@@ -7,9 +7,38 @@ and extracting normalized 3D candidate nodule bounding cubes.
 """
 
 from __future__ import annotations
+from dataclasses import dataclass, asdict
 import numpy as np
 import scipy.ndimage
 from typing import Tuple, Optional, Dict, Any
+
+
+@dataclass
+class PreprocessingConfig:
+    """
+    Configurable volumetric CT preprocessing specification.
+
+    Attributes:
+        target_spacing: Isotropic target voxel spacing (dz, dy, dx) in mm.
+        default_window: Named HU window preset ('lung', 'mediastinum', 'soft_tissue', 'bone').
+        window_min: Optional explicit lower HU bound (overrides preset when set).
+        window_max: Optional explicit upper HU bound (overrides preset when set).
+        use_lung_mask: Whether to restrict parenchyma to an extracted 3D lung mask.
+        lung_hu_threshold: Upper HU threshold for initial air/parenchyma segmentation.
+        denoise: Whether to apply 3D Gaussian denoising prior to windowing.
+        denoise_sigma: Standard deviation (voxels) for 3D Gaussian denoising.
+        crop_size: Standard 3D candidate cube size (D, H, W) for classification.
+    """
+    target_spacing: Tuple[float, float, float] = (1.0, 1.0, 1.0)
+    default_window: str = "lung"
+    window_min: Optional[float] = None
+    window_max: Optional[float] = None
+    use_lung_mask: bool = False
+    lung_hu_threshold: float = -400.0
+    denoise: bool = False
+    denoise_sigma: float = 0.6
+    crop_size: Tuple[int, int, int] = (32, 32, 32)
+
 
 class CTPipeline:
     """
@@ -22,9 +51,21 @@ class CTPipeline:
         "bone": (-100.0, 1000.0),
     }
 
-    def __init__(self, target_spacing: Tuple[float, float, float] = (1.0, 1.0, 1.0), default_window: str = "lung"):
-        self.target_spacing = target_spacing
-        self.window_range = self.WINDOW_PRESETS.get(default_window, (-1000.0, 400.0))
+    def __init__(
+        self,
+        target_spacing: Tuple[float, float, float] = (1.0, 1.0, 1.0),
+        default_window: str = "lung",
+        config: Optional[PreprocessingConfig] = None,
+    ):
+        if config is not None:
+            self.config = config
+        else:
+            self.config = PreprocessingConfig(target_spacing=target_spacing, default_window=default_window)
+        self.target_spacing = self.config.target_spacing
+        preset_range = self.WINDOW_PRESETS.get(self.config.default_window, (-1000.0, 400.0))
+        w_min = self.config.window_min if self.config.window_min is not None else preset_range[0]
+        w_max = self.config.window_max if self.config.window_max is not None else preset_range[1]
+        self.window_range = (w_min, w_max)
 
     def apply_window(self, volume: np.ndarray, window_min: Optional[float] = None, window_max: Optional[float] = None) -> np.ndarray:
         """Clips HU values to window and scales linearly to [0, 1]."""
@@ -109,3 +150,60 @@ class CTPipeline:
         masked = volume.copy()
         masked[lung_mask == 0] = fill_value
         return masked
+
+    def denoise_volume(self, volume: np.ndarray, sigma: Optional[float] = None) -> np.ndarray:
+        """Applies 3D Gaussian denoising to reduce CT reconstruction noise."""
+        s = float(sigma if sigma is not None else self.config.denoise_sigma)
+        if s <= 0.0:
+            return volume.astype(np.float32)
+        return scipy.ndimage.gaussian_filter(volume.astype(np.float32), sigma=s).astype(np.float32)
+
+    def extract_lung_mask(self, volume_hu: np.ndarray, hu_threshold: Optional[float] = None) -> np.ndarray:
+        """Extracts a morphological 3D lung parenchyma mask from an HU volume."""
+        thresh = float(hu_threshold if hu_threshold is not None else self.config.lung_hu_threshold)
+        air = volume_hu < thresh
+        mask = np.zeros_like(air, dtype=bool)
+        for z in range(air.shape[0]):
+            sl = air[z]
+            lbl, n = scipy.ndimage.label(sl)
+            if n == 0:
+                continue
+            corners = {lbl[0, 0], lbl[0, -1], lbl[-1, 0], lbl[-1, -1]}
+            for comp_id in range(1, n + 1):
+                if comp_id not in corners and np.sum(lbl == comp_id) > 50:
+                    mask[z] |= (lbl == comp_id)
+            if np.any(mask[z]):
+                mask[z] = scipy.ndimage.binary_fill_holes(mask[z])
+        return scipy.ndimage.binary_dilation(mask, iterations=2)
+
+    def preprocess_volume(
+        self,
+        volume_hu: np.ndarray,
+        spacing: Tuple[float, float, float] = (1.0, 1.0, 1.0),
+        resample: bool = False,
+    ) -> Dict[str, Any]:
+        """
+        Runs the configured preprocessing chain (optional denoising, optional lung-mask
+        restriction, optional isotropic resampling, and HU window normalization).
+        """
+        vol = volume_hu.astype(np.float32)
+        out_spacing = spacing
+        if resample and spacing != self.target_spacing:
+            vol, out_spacing = self.resample_volume(vol, spacing, order=1)
+
+        if self.config.denoise:
+            vol = self.denoise_volume(vol)
+
+        lung_mask = None
+        if self.config.use_lung_mask:
+            lung_mask = self.extract_lung_mask(vol)
+            vol = self.mask_lungs(vol, lung_mask, fill_value=self.window_range[0])
+
+        norm_vol = self.apply_window(vol)
+        return {
+            "volume": norm_vol,
+            "raw_volume": vol,
+            "lung_mask": lung_mask,
+            "spacing": out_spacing,
+            "config": asdict(self.config),
+        }
