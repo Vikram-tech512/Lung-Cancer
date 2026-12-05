@@ -321,6 +321,7 @@ def region_grow_3d(
     intensity_tol_hu: float = 250.0,
     max_radius_mm: float = 20.0,
     max_diameter_mm: float = 30.0,
+    return_mask: bool = False,
 ) -> Dict[str, Any]:
     """
     Perform 3D region growing from seed_zyx within volume_hu.
@@ -452,12 +453,107 @@ def region_grow_3d(
         eq_diameter_mm = float(2.0 * ((3.0 * tot_volume_mm3) / (4.0 * np.pi)) ** (1.0 / 3.0))
         is_empty = False
 
-    return {
+    out = {
         "voxel_count": voxel_count,
         "volume_mm3": round(tot_volume_mm3, 2),
         "equivalent_diameter_mm": round(eq_diameter_mm, 2),
         "is_empty": is_empty,
         "is_oversized": oversized or (eq_diameter_mm > max_diameter_mm),
+        "seed_hu": seed_val,
+    }
+    if return_mask:
+        out["mask"] = segmented
+    return out
+
+
+def adaptive_region_grow_3d(
+    volume_hu: np.ndarray,
+    seed_zyx: Tuple[int, int, int],
+    spacing_zyx_mm: Tuple[float, float, float] = (1.0, 1.0, 1.0),
+) -> Dict[str, Any]:
+    """
+    Adaptive 3D region growing: checks a 3x3x3 neighborhood when the center seed
+    falls outside [-600, 200] HU, adapts intensity tolerance by seed density,
+    and applies a small 6-connected morphological opening to prune vessel leaks.
+    """
+    import scipy.ndimage as ndi
+
+    sz, sy, sx = spacing_zyx_mm
+    nz, ny, nx = volume_hu.shape
+    vz, vy, vx = seed_zyx
+    if vz < 0 or vz >= nz or vy < 0 or vy >= ny or vx < 0 or vx >= nx:
+        return {
+            "voxel_count": 0,
+            "volume_mm3": 0.0,
+            "equivalent_diameter_mm": 0.0,
+            "is_empty": True,
+            "is_oversized": False,
+        }
+
+    seed_val = float(volume_hu[vz, vy, vx])
+    if seed_val < -600.0 or seed_val > 200.0:
+        z0, z1 = max(0, vz - 1), min(nz, vz + 2)
+        y0, y1 = max(0, vy - 1), min(ny, vy + 2)
+        x0, x1 = max(0, vx - 1), min(nx, vx + 2)
+        patch = volume_hu[z0:z1, y0:y1, x0:x1]
+        valid = (patch >= -600.0) & (patch <= 200.0)
+        if np.any(valid):
+            idx = np.argwhere(valid)[np.argmax(patch[valid])]
+            vz, vy, vx = z0 + int(idx[0]), y0 + int(idx[1]), x0 + int(idx[2])
+            seed_val = float(volume_hu[vz, vy, vx])
+
+    tol = 180.0 if seed_val > -200.0 else 220.0
+    res = region_grow_3d(
+        volume_hu,
+        (vz, vy, vx),
+        spacing_zyx_mm=spacing_zyx_mm,
+        hu_min=-600.0,
+        hu_max=200.0,
+        intensity_tol_hu=tol,
+        max_radius_mm=16.0,
+        max_diameter_mm=30.0,
+        return_mask=True,
+    )
+    if res["is_empty"] or "mask" not in res:
+        res.pop("mask", None)
+        return res
+
+    struct = ndi.generate_binary_structure(3, 1)
+    opened = ndi.binary_opening(res["mask"], structure=struct)
+    lbl, n = ndi.label(opened)
+    if n == 0:
+        res.pop("mask", None)
+        return res
+
+    best_comp = 1
+    if n > 1:
+        cz, cy, cx = [s / 2.0 for s in opened.shape]
+        best_d = 1e9
+        for cid in range(1, n + 1):
+            pts = np.argwhere(lbl == cid)
+            d = float(np.mean((pts[:, 0] - cz) ** 2 + (pts[:, 1] - cy) ** 2 + (pts[:, 2] - cx) ** 2))
+            if d < best_d:
+                best_d = d
+                best_comp = cid
+
+    kept = lbl == best_comp
+    vox = int(kept.sum())
+    if vox == 0:
+        return {
+            "voxel_count": 0,
+            "volume_mm3": 0.0,
+            "equivalent_diameter_mm": 0.0,
+            "is_empty": True,
+            "is_oversized": False,
+        }
+    vol_mm3 = float(vox * (sz * sy * sx))
+    diam_mm = float(2.0 * ((3.0 * vol_mm3) / (4.0 * np.pi)) ** (1.0 / 3.0))
+    return {
+        "voxel_count": vox,
+        "volume_mm3": round(vol_mm3, 2),
+        "equivalent_diameter_mm": round(diam_mm, 2),
+        "is_empty": False,
+        "is_oversized": bool(diam_mm > 30.0),
         "seed_hu": seed_val,
     }
 

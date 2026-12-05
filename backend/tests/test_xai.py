@@ -228,7 +228,15 @@ class TestXAIRegressionGuard:
         finally:
             STUDY_STORE.pop("TEST-STUDY-01", None)
 
-    def test_live_gradcam_inference_returns_genuine_heatmap(self):
+    def test_live_gradcam_inference_returns_genuine_heatmap(self, tmp_path, monkeypatch):
+        _mount_tmp_xai_checkpoint(tmp_path, monkeypatch)
+        self._run_live_gradcam_inference_check()
+
+    def test_live_gradcam_inference_returns_genuine_heatmap_real_checkpoint(self):
+        _require_xai_checkpoint()
+        self._run_live_gradcam_inference_check()
+
+    def _run_live_gradcam_inference_check(self):
         from backend.api.service import get_xai_visualization, STUDY_STORE
         from backend.dicom.volume_manager import volume_manager, StudyVolume
         vol_arr = np.zeros((128, 128, 128), dtype=np.float32) - 1000.0
@@ -288,6 +296,40 @@ class TestXAIRegressionGuard:
         assert get_anatomical_lobe_from_zyx(float("nan"), 256, 256) == "Lobe localization unavailable"
         assert get_anatomical_lobe_from_zyx(None, 256, 256) == "Lobe localization unavailable"
 
+def _require_xai_checkpoint() -> None:
+    from pathlib import Path
+    ckpt_dir = Path("checkpoints_3d")
+    if not (ckpt_dir / "resnet3d_luna16_best.pt").is_file() and not any(ckpt_dir.glob("resnet3d_*.pt")):
+        pytest.skip("Trained 3D ResNet checkpoint (checkpoints_3d/*.pt) not present in this checkout")
+
+
+def _mount_tmp_xai_checkpoint(tmp_path, monkeypatch) -> None:
+    """Write a randomly initialised ResNet3D18Half checkpoint to tmp_path inside tests only."""
+    import torch
+    from backend.explainability import on_demand_xai
+    from backend.models.classification.resnet3d.model import ResNet3D18Half
+
+    torch.manual_seed(42)
+    model = ResNet3D18Half(in_channels=1, num_classes=2)
+    ckpt_path = tmp_path / "resnet3d_luna16_best.pt"
+    torch.save(
+        {"architecture": "ResNet3D18Half", "model_state_dict": model.state_dict()},
+        ckpt_path,
+    )
+    orig_get_warm = on_demand_xai.get_warm_classifier
+    monkeypatch.setattr(on_demand_xai, "_WARMED_MODEL", None)
+    monkeypatch.setattr(on_demand_xai, "_WARMED_TARGET_LAYER", None)
+    monkeypatch.setattr(on_demand_xai, "_WARMED_CKPT_NAME", None)
+    monkeypatch.setattr(
+        on_demand_xai,
+        "get_warm_classifier",
+        lambda checkpoint_path=None, checkpoint_dir=None, device="cpu": orig_get_warm(
+            checkpoint_path=checkpoint_path if checkpoint_path is not None else ckpt_path,
+            device=device,
+        ),
+    )
+
+
 class TestXAIIntegrityRequirements:
     def test_model_without_weights_returns_unavailable(self):
         from pathlib import Path
@@ -309,7 +351,15 @@ class TestXAIIntegrityRequirements:
         assert res["heatmap_matrix"] is None
         assert res["status_reason"] is not None
 
-    def test_two_different_candidates_give_different_heatmaps(self):
+    def test_two_different_candidates_give_different_heatmaps(self, tmp_path, monkeypatch):
+        _mount_tmp_xai_checkpoint(tmp_path, monkeypatch)
+        self._run_two_different_candidates_check()
+
+    def test_two_different_candidates_give_different_heatmaps_real_checkpoint(self):
+        _require_xai_checkpoint()
+        self._run_two_different_candidates_check()
+
+    def _run_two_different_candidates_check(self):
         from backend.explainability.on_demand_xai import compute_on_demand_xai
         from backend.dicom.volume_manager import volume_manager, StudyVolume
 
@@ -336,7 +386,15 @@ class TestXAIIntegrityRequirements:
         finally:
             volume_manager._volumes.pop(study_id, None)
 
-    def test_heatmap_peak_falls_inside_candidate_crop(self):
+    def test_heatmap_peak_falls_inside_candidate_crop(self, tmp_path, monkeypatch):
+        _mount_tmp_xai_checkpoint(tmp_path, monkeypatch)
+        self._run_heatmap_peak_check()
+
+    def test_heatmap_peak_falls_inside_candidate_crop_real_checkpoint(self):
+        _require_xai_checkpoint()
+        self._run_heatmap_peak_check()
+
+    def _run_heatmap_peak_check(self):
         from backend.explainability.on_demand_xai import compute_on_demand_xai
         from backend.dicom.volume_manager import volume_manager, StudyVolume
 
@@ -373,9 +431,20 @@ class TestXAIIntegrityRequirements:
         assert "Failed loading checkpoint" in err or "invalid" in err.lower() or "tar archive" in err.lower()
 
     def test_zero_gradient_returns_no_attribution_signal_and_no_patch(self, monkeypatch):
+        from backend.explainability import on_demand_xai
         from backend.explainability.on_demand_xai import compute_on_demand_xai
         from backend.dicom.volume_manager import volume_manager, StudyVolume
         from backend.explainability.gradcam3d import GradCAM3D
+        from backend.models.classification.resnet3d.model import ResNet3D18Half
+
+        # Use a tiny randomly initialised model only inside this test so it runs without weights
+        tiny_model = ResNet3D18Half(in_channels=1, num_classes=2).eval()
+        target_layer = tiny_model.layer4[-1].conv2
+        monkeypatch.setattr(
+            on_demand_xai,
+            "get_warm_classifier",
+            lambda *_args, **_kwargs: (tiny_model, target_layer, None, "test_random_init"),
+        )
 
         # Mock GradCAM3D.generate to return all-zero attribution
         monkeypatch.setattr(GradCAM3D, "generate", lambda self, inp, target_class=1: np.zeros((32, 32, 32), dtype=np.float32))
@@ -392,7 +461,15 @@ class TestXAIIntegrityRequirements:
         finally:
             volume_manager._volumes.pop(study_id, None)
 
-    def test_overlay_aligned_and_target_class_labelled(self):
+    def test_overlay_aligned_and_target_class_labelled(self, tmp_path, monkeypatch):
+        _mount_tmp_xai_checkpoint(tmp_path, monkeypatch)
+        self._run_overlay_aligned_check()
+
+    def test_overlay_aligned_and_target_class_labelled_real_checkpoint(self):
+        _require_xai_checkpoint()
+        self._run_overlay_aligned_check()
+
+    def _run_overlay_aligned_check(self):
         from backend.explainability.on_demand_xai import compute_on_demand_xai
         from backend.dicom.volume_manager import volume_manager, StudyVolume
 

@@ -54,8 +54,15 @@ def test_detect_nodules_corrupted_dicom(client):
     assert "no readable dicom" in res.json()["detail"].lower()
 
 
-def test_detect_nodules_happy_path_and_task_auto_assignment(client):
+def test_detect_nodules_happy_path_and_task_auto_assignment(client, tmp_path, monkeypatch):
     """Uploading a valid CT archive returns nodules with coordinates and auto-assigns a review task."""
+    from backend.reports.generator import ReportGenerator
+    orig_init = ReportGenerator.__init__
+    monkeypatch.setattr(
+        ReportGenerator,
+        "__init__",
+        lambda self, output_dir=None: orig_init(self, output_dir=str(tmp_path / "reports")),
+    )
     subset0 = Path("data/LUNA16/subset0")
     mhd_files = sorted(subset0.glob("*.mhd"))
     if mhd_files and mhd_files[0].with_suffix(".raw").exists():
