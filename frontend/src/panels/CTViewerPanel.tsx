@@ -5,7 +5,7 @@ import {
   Info, Loader2, Upload, Activity, Clock, DollarSign, Database,
   Layers, ChevronRight, ChevronDown, CheckCircle2, XCircle, Sparkles
 } from 'lucide-react';
-import { API_BASE, api, fetchProtectedSliceBlobUrl, getApiBase, getApiHeaders } from '../services/api';
+import { API_BASE, api, fetchCasesList, fetchProtectedSliceBlobUrl, getApiBase, getApiHeaders } from '../services/api';
 import { Badge } from '../components/ui/Badge';
 import { LungNoduleOverlay } from '../components/LungNoduleOverlay';
 import { calculateMultiplanarLocalization } from '../utils/coordinateTransforms';
@@ -136,13 +136,12 @@ export const CTViewerPanel: React.FC<CTViewerPanelProps> = ({
 
   // 1. Fetch available studies and held-out benchmark
   useEffect(() => {
-    fetch(`${API_BASE}/cases`)
-      .then(res => res.ok ? res.json() : { cases: [] })
-      .then(data => {
-        if (data && Array.isArray(data.cases)) {
-          setStudies(data.cases);
-          if (!activeStudyId && data.cases.length > 0) {
-            setActiveStudyId(data.cases[0].study_id);
+    fetchCasesList()
+      .then(({ cases, ok }) => {
+        if (ok) {
+          setStudies(cases);
+          if (!activeStudyId && cases.length > 0) {
+            setActiveStudyId(cases[0].study_id);
           }
         }
       })
@@ -643,9 +642,8 @@ export const CTViewerPanel: React.FC<CTViewerPanelProps> = ({
       if (res && res.study_id) {
         setActiveStudyId(res.study_id);
         onSelectStudy?.(res.study_id);
-        fetch(`${API_BASE}/cases`)
-          .then(r => r.ok ? r.json() : { cases: [] })
-          .then(d => { if (d && d.cases) setStudies(d.cases); })
+        fetchCasesList()
+          .then(({ cases, ok }) => { if (ok) setStudies(cases); })
           .catch(() => {});
         // Automatically enqueue fast triage for uploaded study
         handleTriggerRun('fast_triage');

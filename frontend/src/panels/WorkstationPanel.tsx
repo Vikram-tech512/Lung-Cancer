@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { API_BASE, getApiBase, getApiHeaders } from '../services/api';
+import { API_BASE, fetchCasesList, getApiBase, getApiHeaders } from '../services/api';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 
@@ -73,15 +73,15 @@ export const WorkstationPanel: React.FC<WorkstationPanelProps> = ({ onSelectStud
   };
 
   const loadCases = () => {
-    fetch(`${API_BASE}/cases`)
-      .then(async response => {
-        if (!response.ok) throw new Error('Worklist request failed');
-        return response.json();
-      })
-      .then(data => {
-        const records = Array.isArray(data.cases) ? data.cases : [];
-        setCases(records);
-        setSelectedId(records[0]?.study_id ?? null);
+    fetchCasesList<CaseRecord>()
+      .then(({ cases, ok }) => {
+        if (!ok) {
+          setOffline(true);
+          return;
+        }
+        setOffline(false);
+        setCases(cases);
+        setSelectedId(cases[0]?.study_id ?? null);
       })
       .catch(() => setOffline(true))
       .finally(() => setLoading(false));

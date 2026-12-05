@@ -398,3 +398,82 @@ describe('Phase 6: Protected Slice Loading with X-API-Key & Blob URLs', () => {
     }
   });
 });
+
+describe('Phase 7: Backend HTML 200 Fallback Rejection & Root ErrorBoundary', () => {
+  test('Test 21: checkBackendHealth and fetchCasesList report Unreachable on mocked HTML 200 responses', async () => {
+    const { checkBackendHealth, fetchCasesList } = await import('../services/api.ts');
+
+    const htmlResponse = async () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'text/html; charset=utf-8' }),
+      text: async () => '<!doctype html><html><body><div id="root"></div></body></html>',
+      json: async () => {
+        throw new SyntaxError("Unexpected token '<'");
+      },
+    });
+
+    const healthHtml = await checkBackendHealth(htmlResponse);
+    assert.equal(healthHtml.ready, false);
+    assert.equal(healthHtml.statusText, 'Unreachable');
+
+    const casesHtml = await fetchCasesList(htmlResponse);
+    assert.equal(casesHtml.ok, false);
+    assert.equal(casesHtml.statusText, 'Unreachable');
+    assert.deepEqual(casesHtml.cases, []);
+
+    const missingStatusJson = async () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      text: async () => JSON.stringify({ version: '2.0.0' }),
+    });
+    const healthMissingStatus = await checkBackendHealth(missingStatusJson);
+    assert.equal(healthMissingStatus.ready, false);
+    assert.equal(healthMissingStatus.statusText, 'Unreachable');
+
+    const validHealthJson = async () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      text: async () => JSON.stringify({ status: 'ok', version: '2.0.0' }),
+    });
+    const healthOk = await checkBackendHealth(validHealthJson);
+    assert.equal(healthOk.ready, true);
+    assert.equal(healthOk.statusText, 'Connected');
+
+    const validCasesJson = async () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      text: async () => JSON.stringify({ cases: [{ study_id: 'STUDY-001' }] }),
+    });
+    const casesOk = await fetchCasesList(validCasesJson);
+    assert.equal(casesOk.ok, true);
+    assert.equal(casesOk.cases.length, 1);
+    assert.equal(casesOk.cases[0].study_id, 'STUDY-001');
+  });
+
+  test('Test 22: RootErrorBoundary renders "Something went wrong", error message, and Reload button', async () => {
+    const React = (await import('react')).default;
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { RootErrorBoundary } = await import('../components/ErrorBoundary.tsx');
+
+    const derived = RootErrorBoundary.getDerivedStateFromError(new Error('Simulated workstation crash'));
+    assert.equal(derived.hasError, true);
+    assert.equal(derived.error?.message, 'Simulated workstation crash');
+
+    const boundary = new RootErrorBoundary({ children: null });
+    boundary.state = derived;
+    const html = renderToStaticMarkup(boundary.render());
+
+    assert.match(html, /Something went wrong/);
+    assert.match(html, /Simulated workstation crash/);
+    assert.match(html, />Reload<\/button>/);
+
+    const healthyHtml = renderToStaticMarkup(
+      React.createElement(RootErrorBoundary, null, React.createElement('span', null, 'Healthy App')),
+    );
+    assert.match(healthyHtml, /Healthy App/);
+  });
+});

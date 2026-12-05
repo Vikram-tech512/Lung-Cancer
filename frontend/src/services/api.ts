@@ -100,6 +100,79 @@ export async function fetchProtectedSliceBlobUrl(
   return { objectUrl: URL.createObjectURL(blob), authRequired: false, status: res.status };
 }
 
+export async function parseJsonResponse<T = unknown>(response: Response): Promise<T> {
+  const contentType = response.headers?.get?.('content-type') || '';
+  if (contentType && !contentType.toLowerCase().includes('json')) {
+    throw new Error(`Expected JSON response, received ${contentType}`);
+  }
+
+  let data: unknown;
+  if (typeof response.text === 'function') {
+    const rawText = await response.text();
+    const trimmed = rawText.trim();
+    if (!trimmed || trimmed.startsWith('<')) {
+      throw new Error('Expected JSON response, received HTML or empty body');
+    }
+    data = JSON.parse(trimmed);
+  } else if (typeof response.json === 'function') {
+    data = await response.json();
+  } else {
+    throw new Error('Response does not support JSON parsing');
+  }
+
+  if (!data || typeof data !== 'object') {
+    throw new Error('Expected JSON object response');
+  }
+  return data as T;
+}
+
+export async function checkBackendHealth(
+  fetchFn: typeof fetch = fetch,
+  signal?: AbortSignal,
+): Promise<{ ready: boolean; statusText: string }> {
+  try {
+    const base = getApiBase();
+    const headers = getApiHeaders();
+    const testUrl = base.endsWith('/api/v2') ? `${base}/health` : `${base}/api/v2/health`;
+    const r = await fetchFn(testUrl, { headers, signal });
+    if (r && r.status === 401) {
+      return { ready: false, statusText: 'Auth Failed (401)' };
+    }
+    if (!r || !r.ok) {
+      return { ready: false, statusText: 'Unreachable' };
+    }
+    const payload = await parseJsonResponse<{ status?: unknown }>(r);
+    if (typeof payload.status !== 'string' || !payload.status.trim()) {
+      return { ready: false, statusText: 'Unreachable' };
+    }
+    return { ready: true, statusText: 'Connected' };
+  } catch {
+    return { ready: false, statusText: 'Unreachable' };
+  }
+}
+
+export async function fetchCasesList<T = any>(
+  fetchFn: typeof fetch = fetch,
+): Promise<{ cases: T[]; ok: boolean; statusText?: string }> {
+  try {
+    const base = getApiBase();
+    const r = await fetchFn(`${base}/cases`, { headers: getApiHeaders() });
+    if (r && r.status === 401) {
+      return { cases: [], ok: false, statusText: 'Auth Failed (401)' };
+    }
+    if (!r || !r.ok) {
+      return { cases: [], ok: false, statusText: 'Unreachable' };
+    }
+    const payload = await parseJsonResponse<{ cases?: unknown }>(r);
+    if (!Array.isArray(payload.cases)) {
+      return { cases: [], ok: false, statusText: 'Unreachable' };
+    }
+    return { cases: payload.cases as T[], ok: true };
+  } catch {
+    return { cases: [], ok: false, statusText: 'Unreachable' };
+  }
+}
+
 export let API_BASE: string = getApiBase();
 
 export function updateApiBase(newUrl?: string): string {
@@ -130,7 +203,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     throw new Error(`HTTP ${response.status}: ${errorText}`);
   }
 
-  return response.json() as Promise<T>;
+  return parseJsonResponse<T>(response);
 }
 
 export const api = {
