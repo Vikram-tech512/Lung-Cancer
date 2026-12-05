@@ -25,10 +25,11 @@ class ExperimentTracker:
         try:
             import mlflow
             self.mlflow = mlflow
-            mlflow.set_tracking_uri(f"file:///{self.tracking_dir.resolve().as_posix()}")
+            db_path = (self.tracking_dir / "mlflow.db").resolve().as_posix()
+            mlflow.set_tracking_uri(f"sqlite:///{db_path}")
             mlflow.set_experiment(self.experiment_name)
             self.mlflow_available = True
-        except ImportError:
+        except Exception:
             self.mlflow_available = False
 
     def log_run(
