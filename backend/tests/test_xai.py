@@ -229,6 +229,7 @@ class TestXAIRegressionGuard:
             STUDY_STORE.pop("TEST-STUDY-01", None)
 
     def test_live_gradcam_inference_returns_genuine_heatmap(self):
+        _require_xai_checkpoint()
         from backend.api.service import get_xai_visualization, STUDY_STORE
         from backend.dicom.volume_manager import volume_manager, StudyVolume
         vol_arr = np.zeros((128, 128, 128), dtype=np.float32) - 1000.0
@@ -288,6 +289,13 @@ class TestXAIRegressionGuard:
         assert get_anatomical_lobe_from_zyx(float("nan"), 256, 256) == "Lobe localization unavailable"
         assert get_anatomical_lobe_from_zyx(None, 256, 256) == "Lobe localization unavailable"
 
+def _require_xai_checkpoint() -> None:
+    from pathlib import Path
+    ckpt_dir = Path("checkpoints_3d")
+    if not (ckpt_dir / "resnet3d_luna16_best.pt").is_file() and not any(ckpt_dir.glob("resnet3d_*.pt")):
+        pytest.skip("Trained 3D ResNet checkpoint (checkpoints_3d/*.pt) not present in this checkout")
+
+
 class TestXAIIntegrityRequirements:
     def test_model_without_weights_returns_unavailable(self):
         from pathlib import Path
@@ -310,6 +318,7 @@ class TestXAIIntegrityRequirements:
         assert res["status_reason"] is not None
 
     def test_two_different_candidates_give_different_heatmaps(self):
+        _require_xai_checkpoint()
         from backend.explainability.on_demand_xai import compute_on_demand_xai
         from backend.dicom.volume_manager import volume_manager, StudyVolume
 
@@ -337,6 +346,7 @@ class TestXAIIntegrityRequirements:
             volume_manager._volumes.pop(study_id, None)
 
     def test_heatmap_peak_falls_inside_candidate_crop(self):
+        _require_xai_checkpoint()
         from backend.explainability.on_demand_xai import compute_on_demand_xai
         from backend.dicom.volume_manager import volume_manager, StudyVolume
 
@@ -373,6 +383,7 @@ class TestXAIIntegrityRequirements:
         assert "Failed loading checkpoint" in err or "invalid" in err.lower() or "tar archive" in err.lower()
 
     def test_zero_gradient_returns_no_attribution_signal_and_no_patch(self, monkeypatch):
+        _require_xai_checkpoint()
         from backend.explainability.on_demand_xai import compute_on_demand_xai
         from backend.dicom.volume_manager import volume_manager, StudyVolume
         from backend.explainability.gradcam3d import GradCAM3D
@@ -393,6 +404,7 @@ class TestXAIIntegrityRequirements:
             volume_manager._volumes.pop(study_id, None)
 
     def test_overlay_aligned_and_target_class_labelled(self):
+        _require_xai_checkpoint()
         from backend.explainability.on_demand_xai import compute_on_demand_xai
         from backend.dicom.volume_manager import volume_manager, StudyVolume
 

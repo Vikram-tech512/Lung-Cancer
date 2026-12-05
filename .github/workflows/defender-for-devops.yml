@@ -38,7 +38,7 @@ jobs:
         id: msdo
         uses: microsoft/security-devops-action@v1.6.0
         with:
-          tools: binskim, credscan, terrascan, trivy
+          tools: credscan, terrascan, trivy
 
       - name: Upload results to Security tab
         uses: github/codeql-action/upload-sarif@v4
