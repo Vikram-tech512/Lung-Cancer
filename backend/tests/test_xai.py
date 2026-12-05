@@ -383,10 +383,20 @@ class TestXAIIntegrityRequirements:
         assert "Failed loading checkpoint" in err or "invalid" in err.lower() or "tar archive" in err.lower()
 
     def test_zero_gradient_returns_no_attribution_signal_and_no_patch(self, monkeypatch):
-        _require_xai_checkpoint()
+        from backend.explainability import on_demand_xai
         from backend.explainability.on_demand_xai import compute_on_demand_xai
         from backend.dicom.volume_manager import volume_manager, StudyVolume
         from backend.explainability.gradcam3d import GradCAM3D
+        from backend.models.classification.resnet3d.model import ResNet3D18Half
+
+        # Use a tiny randomly initialised model only inside this test so it runs without weights
+        tiny_model = ResNet3D18Half(in_channels=1, num_classes=2).eval()
+        target_layer = tiny_model.layer4[-1].conv2
+        monkeypatch.setattr(
+            on_demand_xai,
+            "get_warm_classifier",
+            lambda *_args, **_kwargs: (tiny_model, target_layer, None, "test_random_init"),
+        )
 
         # Mock GradCAM3D.generate to return all-zero attribution
         monkeypatch.setattr(GradCAM3D, "generate", lambda self, inp, target_class=1: np.zeros((32, 32, 32), dtype=np.float32))

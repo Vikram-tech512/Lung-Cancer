@@ -22,5 +22,5 @@ pytest>=7.3.0
 aiofiles>=23.1.0
 pylidc>=0.2.3       # real LIDC-IDRI DICOM + multi-radiologist XML annotation parsing
 prometheus-client>=0.17.0
-structlog>=23.1.0
+structlog==26.1.0
 httpx>=0.24.0
