@@ -13,7 +13,7 @@
       "invocation_logs": true,
       "persist": true
     },
-    "traces": {
+    "traces": { 
       "enabled": false,
       "head_sampling_rate": 1,
       "persist": true
