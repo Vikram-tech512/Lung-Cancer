@@ -377,43 +377,45 @@ Every study execution is instrumented via `ScanMeteringTracker` (`backend/monito
 
 ---
 
-## Cloud Deployment (Vercel Frontend + Cloudflare Backend)
+## Cloud Deployment (Cloudflare Workers Static Assets + Cloudflare Tunnel)
 
 ### Architecture
-- **Frontend**: React 18 + Vite SPA deployed on **Vercel** with strict Content Security Policy (`connect-src` allowing Cloudflare tunnels and custom API origins).
-- **Backend**: Containerized Python FastAPI with 3D PyTorch (99.6 MB ResNet3D weights, SimpleITK, 3D Convolutions) connected through **Cloudflare Tunnel** (`cloudflared`).
+- **Frontend**: React 18 + Vite SPA deployed on **Cloudflare Workers** (`lung-nodule.senti-ai.workers.dev`) as static assets via [wrangler.jsonc](frontend/wrangler.jsonc) (`assets.directory = "./dist"`, `not_found_handling = "single-page-application"`), with strict Content Security Policy and security headers in `frontend/public/_headers` (copied into `dist/_headers` at build time).
+- **Backend**: Containerized or local Python FastAPI with 3D PyTorch (`ResNet3D18Half` / `Att3DNet`, SimpleITK, 3D Convolutions) exposed via **Cloudflare Tunnel** (`cloudflared`).
 
-### 1. Frontend on Vercel
+### 1. Frontend on Cloudflare Workers
 
-> [!TIP]
-> **Custom API Domain & Content Security Policy (CSP)**:
-> `frontend/vercel.json` configures strict security headers with `connect-src` allowing Cloudflare tunnel origins (`https://*.trycloudflare.com`, `https://*.cloudflare.com`, `https://*.workers.dev`) and localhost. When deploying your backend to a custom domain (e.g. `https://api.yourdomain.com`), add that custom domain to the `connect-src` directive in `frontend/vercel.json`:
-> ```json
-> "connect-src 'self' https://api.yourdomain.com https://*.trycloudflare.com https://*.cloudflare.com https://*.workers.dev http://localhost:* http://127.0.0.1:*;"
-> ```
+1. In **Cloudflare Dashboard -> Workers & Pages -> `lung-nodule` -> Settings -> Builds**:
+   - **Root directory**: `frontend`
+   - **Build command**: `npm ci && npm run build`
+   - **Deploy command**: `npx wrangler deploy`
+2. Security headers and CSP are configured in `frontend/public/_headers` (automatically copied to `dist/_headers` by Vite). `connect-src` permits `'self'`, `blob:`, `https://*.trycloudflare.com`, `https://*.cloudflare.com`, `https://*.workers.dev`, `https:`, `http://localhost:*`, and `http://127.0.0.1:*` so users can connect any HTTPS backend or local API endpoint, while `img-src` allows `data:` and `blob:` images and `style-src` allows inline styles.
+3. Configure the backend endpoint via `VITE_API_BASE_URL` or directly in the web UI header settings (resolution order: `localStorage` > `VITE_API_BASE_URL` > relative `/api/v2`).
+4. Set `LUNA16_DATA_DIR` in the backend environment (read strictly from `os.environ`, never hardcoded).
 
-1. Import repository into [Vercel](https://vercel.com/new).
-2. Set Root Directory to `frontend`.
-3. Set Environment Variable `VITE_API_BASE_URL` pointing to your Cloudflare tunnel or backend URL (e.g. `https://api.yourdomain.com` or `https://<subdomain>.trycloudflare.com`).
-4. Alternatively, configure the endpoint directly in the web UI header: resolution order is `localStorage` > `VITE_API_BASE_URL` > relative `/api/v2` with live `Connected` / `Unreachable` health detection.
-5. Set `LUNA16_DATA_DIR=C:\LUNA16_DATA` in the backend environment (read strictly from `os.environ`, never hardcoded). Scans from `subset3` are the held-out test scans (never trained on) and are sorted first with a `test` split badge in the UI.
+### 2. Backend via Cloudflare Tunnel
+Standard Cloudflare Workers run in V8 isolates and cannot execute native PyTorch C++ binaries. Expose your Python FastAPI backend over HTTPS using `cloudflared`:
 
-> [!NOTE]
-> Disconnect the old Cloudflare Worker build 'lung-nodule' (Workers & Pages > Settings > Builds); the frontend is on Vercel and Cloudflare is used only for the tunnel.
+- **Option A: Free Quick Tunnel (Testing & Demos)**:
+  1. Start the backend on port 8000 with CORS configured for the deployed Cloudflare Workers origin:
+     ```powershell
+     $env:CORS_ORIGINS="https://lung-nodule.senti-ai.workers.dev,http://localhost:5173,http://127.0.0.1:5173"
+     python -m backend.main --reload
+     ```
+  2. Start the quick tunnel in another terminal:
+     ```powershell
+     cloudflared tunnel --url http://localhost:8000
+     ```
+     Cloudflare outputs an HTTPS URL (`https://<subdomain>.trycloudflare.com`). Paste it into the web UI backend settings.
+  3. **Quick-Tunnel Limits**:
+     - **No SSE**: Server-Sent Events are not supported cleanly; use polling for job status.
+     - **200 in-flight requests** limit per quick tunnel.
+     - **New hostname per restart**: Each `cloudflared` restart assigns a new `trycloudflare.com` subdomain.
+     - **100 MB upload limit** per HTTP request.
 
-### 2. Backend on Cloudflare
-Standard Cloudflare Workers run in V8 isolates with a 128 MB RAM limit and cannot execute native compiled PyTorch C++ binaries. Cloudflare provides two official deployment patterns:
-
-- **Option A: Free No-Domain Instant Tunnel (Recommended for Testing & Demos)**:
-  Run the backend on port 8000, then execute natively:
-  ```bash
-  cloudflared tunnel --url http://localhost:8000
-  ```
-  Cloudflare generates a free public HTTPS endpoint (e.g. `https://<subdomain>.trycloudflare.com`). Paste this URL into your Vercel frontend.
-
-- **Option B: Production Managed Cloudflare Tunnel (Custom Domain)**:
-  1. In Cloudflare Zero Trust $\to$ Networks $\to$ Tunnels, create a tunnel and assign public hostname `api.yourdomain.com` to `backend:8000`.
-  2. Launch with Docker Compose:
+- **Option B: Production Named Cloudflare Tunnel (Custom Domain)**:
+  1. In Cloudflare Zero Trust -> Networks -> Tunnels, create a tunnel and assign public hostname `api.yourdomain.com` to `backend:8000`.
+  2. Set `CORS_ORIGINS=https://lung-nodule.senti-ai.workers.dev` (plus your custom domain) and launch with Docker Compose:
      ```bash
      export TUNNEL_TOKEN="<your_cloudflare_tunnel_token>"
      docker compose -f deploy/cloudflare-tunnel/docker-compose.tunnel.yml up -d
