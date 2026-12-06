@@ -24,7 +24,8 @@ import {
   setStoredBackendUrl,
   getStoredApiKey,
   setStoredApiKey,
-  getApiHeaders
+  checkBackendHealth,
+  fetchCasesList
 } from './services/api';
 
 export type PanelId =
@@ -80,30 +81,17 @@ export const App: React.FC = () => {
   const [modelVersion, setModelVersion] = useState<string>('Not available');
 
   const checkReady = async () => {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => {
+      try { controller.abort(); } catch {}
+    }, 3000);
+
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => {
-        try { controller.abort(); } catch {}
-      }, 3000);
-      const base = getApiBase();
-      const headers = getApiHeaders();
-      const testUrl = base.endsWith('/api/v2') ? `${base}/health` : `${base}/api/v2/health`;
-      const r = await fetch(testUrl, { headers, signal: controller.signal })
-        .catch(() => fetch(`${base}/cases`, { headers, signal: controller.signal }));
+      const result = await checkBackendHealth(fetch, controller.signal);
+      setBackendReady(result.ready);
+      setBackendStatusText(result.statusText);
+    } finally {
       clearTimeout(timeoutId);
-      if (r && r.ok) {
-        setBackendReady(true);
-        setBackendStatusText('Connected');
-      } else if (r && r.status === 401) {
-        setBackendReady(false);
-        setBackendStatusText('Auth Failed (401)');
-      } else {
-        setBackendReady(false);
-        setBackendStatusText('Unreachable');
-      }
-    } catch {
-      setBackendReady(false);
-      setBackendStatusText('Unreachable');
     }
   };
 
@@ -115,13 +103,11 @@ export const App: React.FC = () => {
     setBackendReady(null);
     setBackendStatusText('Connecting…');
     checkReady();
-    const base = getApiBase();
-    fetch(`${base}/cases`, { headers: getApiHeaders() })
-      .then(r => r.ok ? r.json() : { cases: [] })
-      .then(d => {
-        if (d && Array.isArray(d.cases) && d.cases.length > 0) {
-          setCurrentStudyId(d.cases[0].study_id);
-          setIsSyntheticStudy(!!d.cases[0].is_synthetic);
+    fetchCasesList()
+      .then(result => {
+        if (result.ok && result.cases.length > 0) {
+          setCurrentStudyId(result.cases[0].study_id);
+          setIsSyntheticStudy(!!result.cases[0].is_synthetic);
         }
       })
       .catch(() => {});
@@ -145,13 +131,11 @@ export const App: React.FC = () => {
     checkReady();
     timerId = setInterval(checkReady, 15000);
 
-    const base = getApiBase();
-    fetch(`${base}/cases`, { headers: getApiHeaders() })
-      .then(r => r.ok ? r.json() : { cases: [] })
-      .then(d => {
-        if (d && Array.isArray(d.cases) && d.cases.length > 0) {
-          setCurrentStudyId(d.cases[0].study_id);
-          setIsSyntheticStudy(!!d.cases[0].is_synthetic);
+    fetchCasesList()
+      .then(result => {
+        if (result.ok && result.cases.length > 0) {
+          setCurrentStudyId(result.cases[0].study_id);
+          setIsSyntheticStudy(!!result.cases[0].is_synthetic);
         }
       })
       .catch(() => {});

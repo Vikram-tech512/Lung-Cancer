@@ -110,6 +110,79 @@ export function updateApiBase(newUrl?: string): string {
   return API_BASE;
 }
 
+export async function parseJsonResponse<T>(response: Response): Promise<T> {
+  if (!response.ok) {
+    if (response.status === 413) {
+      throw new Error('Upload limit exceeded (HTTP 413). CT scans can exceed edge proxy upload limits (100 MB). Please use "Load example scan" to load verified research CT volumes.');
+    }
+    const errorText = await response.text();
+    throw new Error(`HTTP ${response.status}: ${errorText}`);
+  }
+
+  const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
+  if (!contentType.includes('/json') && !contentType.includes('+json')) {
+    throw new Error('Expected a JSON response from the backend');
+  }
+
+  try {
+    return await response.json() as T;
+  } catch {
+    throw new Error('Invalid JSON response from the backend');
+  }
+}
+
+export interface BackendHealthResult {
+  ready: boolean;
+  statusText: 'Connected' | 'Auth Failed (401)' | 'Unreachable';
+}
+
+export async function checkBackendHealth(
+  fetchFn: typeof fetch = fetch,
+  signal?: AbortSignal,
+): Promise<BackendHealthResult> {
+  const healthUrl = `${getApiBase()}/health`;
+
+  try {
+    const response = await fetchFn(healthUrl, { headers: getApiHeaders(), signal });
+    if (response.status === 401) {
+      return { ready: false, statusText: 'Auth Failed (401)' };
+    }
+
+    const health = await parseJsonResponse<{ status?: unknown }>(response);
+    if (typeof health.status !== 'string' || health.status.trim().length === 0) {
+      return { ready: false, statusText: 'Unreachable' };
+    }
+
+    return { ready: true, statusText: 'Connected' };
+  } catch {
+    return { ready: false, statusText: 'Unreachable' };
+  }
+}
+
+export interface CasesListResult {
+  ok: boolean;
+  cases: any[];
+}
+
+export async function fetchCasesList(
+  fetchFn: typeof fetch = fetch,
+  signal?: AbortSignal,
+): Promise<CasesListResult> {
+  try {
+    const response = await fetchFn(`${getApiBase()}/cases`, {
+      headers: getApiHeaders(),
+      signal,
+    });
+    const data = await parseJsonResponse<{ cases?: unknown }>(response);
+    if (!Array.isArray(data.cases)) {
+      return { ok: false, cases: [] };
+    }
+    return { ok: true, cases: data.cases };
+  } catch {
+    return { ok: false, cases: [] };
+  }
+}
+
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const base = getApiBase();
   const headers = getApiHeaders({
@@ -122,15 +195,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     headers
   });
 
-  if (!response.ok) {
-    if (response.status === 413) {
-      throw new Error('Upload limit exceeded (HTTP 413). CT scans can exceed edge proxy upload limits (100 MB). Please use "Load example scan" to load verified research CT volumes.');
-    }
-    const errorText = await response.text();
-    throw new Error(`HTTP ${response.status}: ${errorText}`);
-  }
-
-  return response.json() as Promise<T>;
+  return parseJsonResponse<T>(response);
 }
 
 export const api = {

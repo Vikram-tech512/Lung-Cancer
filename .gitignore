@@ -97,5 +97,6 @@ Thumbs.db
 .wrangler/
 backend/storage/vault/
 backend/storage/clinical_gate_state.json
+storage_bucket/
 EXECUTION_RESULTS/
 

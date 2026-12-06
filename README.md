@@ -377,50 +377,50 @@ Every study execution is instrumented via `ScanMeteringTracker` (`backend/monito
 
 ---
 
-## Cloud Deployment (Vercel Frontend + Cloudflare Backend)
+## Cloud Deployment (Cloudflare Workers Frontend + Tunnel Backend)
 
 ### Architecture
-- **Frontend**: React 18 + Vite SPA deployed on **Vercel** with strict Content Security Policy (`connect-src` allowing Cloudflare tunnels and custom API origins).
-- **Backend**: Containerized Python FastAPI with 3D PyTorch (99.6 MB ResNet3D weights, SimpleITK, 3D Convolutions) connected through **Cloudflare Tunnel** (`cloudflared`).
+- **Frontend**: React + Vite single-page app deployed to Cloudflare Workers Static Assets. `frontend/wrangler.jsonc` serves the built `dist/` directory and routes unknown paths to the SPA entry point.
+- **Backend**: Containerized FastAPI with PyTorch and SimpleITK, hosted on a machine or container service and exposed through `cloudflared`. The backend stays outside the Worker runtime because it needs native Python packages and model memory.
 
-### 1. Frontend on Vercel
+### 1. Deploy the frontend to Cloudflare Workers
 
-> [!TIP]
-> **Custom API Domain & Content Security Policy (CSP)**:
-> `frontend/vercel.json` configures strict security headers with `connect-src` allowing Cloudflare tunnel origins (`https://*.trycloudflare.com`, `https://*.cloudflare.com`, `https://*.workers.dev`) and localhost. When deploying your backend to a custom domain (e.g. `https://api.yourdomain.com`), add that custom domain to the `connect-src` directive in `frontend/vercel.json`:
-> ```json
-> "connect-src 'self' https://api.yourdomain.com https://*.trycloudflare.com https://*.cloudflare.com https://*.workers.dev http://localhost:* http://127.0.0.1:*;"
-> ```
+The Cloudflare Workers project root is `frontend`. Build and deploy it from that directory:
 
-1. Import repository into [Vercel](https://vercel.com/new).
-2. Set Root Directory to `frontend`.
-3. Set Environment Variable `VITE_API_BASE_URL` pointing to your Cloudflare tunnel or backend URL (e.g. `https://api.yourdomain.com` or `https://<subdomain>.trycloudflare.com`).
-4. Alternatively, configure the endpoint directly in the web UI header: resolution order is `localStorage` > `VITE_API_BASE_URL` > relative `/api/v2` with live `Connected` / `Unreachable` health detection.
-5. Set `LUNA16_DATA_DIR=C:\LUNA16_DATA` in the backend environment (read strictly from `os.environ`, never hardcoded). Scans from `subset3` are the held-out test scans (never trained on) and are sorted first with a `test` split badge in the UI.
+```bash
+cd frontend
+npm ci
+npm run build
+npx wrangler deploy
+```
 
-> [!NOTE]
-> Disconnect the old Cloudflare Worker build 'lung-nodule' (Workers & Pages > Settings > Builds); the frontend is on Vercel and Cloudflare is used only for the tunnel.
+For Cloudflare Workers Builds, set the root directory to `frontend`, the build command to `npm ci && npm run build`, and the deploy command to `npx wrangler deploy`. `frontend/public/_headers` supplies security headers and the Content Security Policy for generated static assets.
 
-### 2. Backend on Cloudflare
-Standard Cloudflare Workers run in V8 isolates with a 128 MB RAM limit and cannot execute native compiled PyTorch C++ binaries. Cloudflare provides two official deployment patterns:
+Set `VITE_API_BASE_URL` to the public HTTPS URL of the backend tunnel, or enter that URL in the app's backend settings. The app uses local storage first, then `VITE_API_BASE_URL`, then relative `/api/v2`. For the Worker hostname in `frontend/wrangler.jsonc`, allow the frontend origin in the backend environment:
 
-- **Option A: Free No-Domain Instant Tunnel (Recommended for Testing & Demos)**:
-  Run the backend on port 8000, then execute natively:
-  ```bash
-  cloudflared tunnel --url http://localhost:8000
-  ```
-  Cloudflare generates a free public HTTPS endpoint (e.g. `https://<subdomain>.trycloudflare.com`). Paste this URL into your Vercel frontend.
+```text
+CORS_ORIGINS=https://lung-nodule.senti-ai.workers.dev
+```
 
-- **Option B: Production Managed Cloudflare Tunnel (Custom Domain)**:
-  1. In Cloudflare Zero Trust $\to$ Networks $\to$ Tunnels, create a tunnel and assign public hostname `api.yourdomain.com` to `backend:8000`.
-  2. Launch with Docker Compose:
-     ```bash
-     export TUNNEL_TOKEN="<your_cloudflare_tunnel_token>"
-     docker compose -f deploy/cloudflare-tunnel/docker-compose.tunnel.yml up -d
-     ```
-  3. Includes read-only mounts for model checkpoints and dataset directories, configurable `CORS_ORIGINS`, `CORS_ORIGIN_REGEX`, and optional `API_ACCESS_TOKEN` (`X-API-Key`).
+If the backend uses a custom frontend domain, add that origin to `CORS_ORIGINS` and to the `connect-src` directive in `frontend/public/_headers`.
 
----
+### 2. Expose the backend with Cloudflare Tunnel
+
+For a temporary demo tunnel, start FastAPI on port 8000 and run:
+
+```bash
+cloudflared tunnel --url http://localhost:8000
+```
+
+Enter the generated `https://<random-subdomain>.trycloudflare.com` URL in the frontend settings. Quick Tunnel URLs are temporary and can change when restarted; use a managed tunnel and custom hostname for a stable deployment.
+
+For a managed tunnel, create a tunnel in Cloudflare Zero Trust and route a public hostname such as `api.yourdomain.com` to `backend:8000`. Then configure `TUNNEL_TOKEN`, `CORS_ORIGINS`, and optional `API_ACCESS_TOKEN`, and start the tunnel stack:
+
+```bash
+docker compose -f deploy/cloudflare-tunnel/docker-compose.tunnel.yml up -d
+```
+
+The tunnel stack mounts checkpoints and dataset directories read-only. Keep DICOM uploads and model artifacts on the backend host; Cloudflare Workers serves the frontend assets only.
 
 ## Pipeline Verification Status
 

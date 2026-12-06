@@ -200,7 +200,12 @@ def test_location_to_view_sync(client):
     assert res_hu.status_code == 200
     assert "hu" in res_hu.json()
 
-    # 4. On-demand Grad-CAM computed on that exact crop
+    # 4. On-demand Grad-CAM computed on that exact crop (requires trained checkpoint)
+    from pathlib import Path
+    ckpt_dir = Path("checkpoints_3d")
+    if not (ckpt_dir / "resnet3d_luna16_best.pt").is_file() and not any(ckpt_dir.glob("resnet3d_*.pt")):
+        pytest.skip("Trained 3D ResNet checkpoint (checkpoints_3d/*.pt) not present in this checkout")
+
     res_xai = client.get(f"/api/v2/xai/{nodule_id}/gradcam3d?study_id={study_id}&plane=axial")
     assert res_xai.status_code == 200
     xai_data = res_xai.json()

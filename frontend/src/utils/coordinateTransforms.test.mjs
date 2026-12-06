@@ -398,3 +398,52 @@ describe('Phase 6: Protected Slice Loading with X-API-Key & Blob URLs', () => {
     }
   });
 });
+
+describe('Phase 7: JSON API responses and root error handling', () => {
+  test('Test 21: HTML fallbacks and malformed JSON are treated as unreachable', async () => {
+    const { checkBackendHealth, fetchCasesList } = await import('../services/api.ts');
+    const htmlResponse = () => new Response('<!doctype html><html><body>app shell</body></html>', {
+      status: 200,
+      headers: { 'content-type': 'text/html' },
+    });
+    const jsonResponse = (payload) => new Response(JSON.stringify(payload), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+
+    const htmlHealth = await checkBackendHealth(async () => htmlResponse());
+    assert.deepEqual(htmlHealth, { ready: false, statusText: 'Unreachable' });
+
+    const htmlCases = await fetchCasesList(async () => htmlResponse());
+    assert.deepEqual(htmlCases, { ok: false, cases: [] });
+
+    const healthWithoutStatus = await checkBackendHealth(async () => jsonResponse({ detail: 'missing status' }));
+    assert.deepEqual(healthWithoutStatus, { ready: false, statusText: 'Unreachable' });
+
+    const casesWithoutList = await fetchCasesList(async () => jsonResponse({ status: 'ok' }));
+    assert.deepEqual(casesWithoutList, { ok: false, cases: [] });
+
+    const validHealth = await checkBackendHealth(async () => jsonResponse({ status: 'ok' }));
+    assert.deepEqual(validHealth, { ready: true, statusText: 'Connected' });
+
+    const validCases = await fetchCasesList(async () => jsonResponse({ cases: [{ study_id: 'S1' }] }));
+    assert.deepEqual(validCases, { ok: true, cases: [{ study_id: 'S1' }] });
+  });
+
+  test('Test 22: RootErrorBoundary shows a useful message and reload control', async () => {
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { RootErrorBoundary } = await import('../components/RootErrorBoundary.tsx');
+    const error = new Error('A panel failed to render');
+    const state = RootErrorBoundary.getDerivedStateFromError(error);
+
+    assert.equal(state.hasError, true);
+    assert.equal(state.error, error);
+
+    const boundary = new RootErrorBoundary({ children: null });
+    boundary.state = state;
+    const markup = renderToStaticMarkup(boundary.render());
+    assert.match(markup, /Something went wrong/);
+    assert.match(markup, /A panel failed to render/);
+    assert.match(markup, />Reload</);
+  });
+});

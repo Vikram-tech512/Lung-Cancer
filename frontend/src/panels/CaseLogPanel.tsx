@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Database, ShieldCheck, CheckCircle2, UserCheck, Clock, ArrowRight, Info, AlertTriangle } from 'lucide-react';
-import { API_BASE } from '../services/api';
+import { API_BASE, fetchCasesList } from '../services/api';
 import { Panel } from '../components/ui/Panel';
 import { Badge } from '../components/ui/Badge';
 
@@ -35,11 +35,11 @@ export const CaseLogPanel: React.FC<{ onSelectCase?: (caseId: string) => void }>
 
   useEffect(() => {
     Promise.all([
-      fetch(`${API_BASE}/cases`).then(r => r.ok ? r.json() : { cases: [] }),
+      fetchCasesList(),
       fetch(`${API_BASE}/study/reviews`).then(r => r.ok ? r.json() : { reviews: [] }),
     ])
       .then(([casesData, reviewsData]) => {
-        if (casesData && Array.isArray(casesData.cases)) setStudies(casesData.cases);
+        if (casesData.ok) setStudies(casesData.cases);
         if (reviewsData && Array.isArray(reviewsData.reviews)) setReviews(reviewsData.reviews);
       })
       .catch(() => {})
