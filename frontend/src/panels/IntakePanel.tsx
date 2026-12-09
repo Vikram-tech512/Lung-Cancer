@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Upload, CheckCircle2, AlertTriangle, XCircle, Shield, FileText, ArrowRight, Loader2, HardDrive, RefreshCw, Database, Sparkles } from 'lucide-react';
-import { API_BASE, getApiBase, getApiHeaders } from '../services/api';
+import { Upload, CheckCircle2, XCircle, Shield, ArrowRight, Loader2, Sparkles } from 'lucide-react';
+import { getApiBase, getApiHeaders } from '../services/api';
 import { Badge } from '../components/ui/Badge';
 import { Panel } from '../components/ui/Panel';
 

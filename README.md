@@ -75,7 +75,7 @@ Lung-Cancer/
 │   ├── robustness/                     # Clinical stress-testing (ct_perturbations.py)
 │   ├── datasets/                       # LUNA16/LIDC-IDRI, synthetic volumes, split, and download helpers
 │   ├── experiments/                    # Experiment tracking & model registry (models_registry.json, model_registry.py)
-│   ├── database/                       # Relational database persistence (database.py, models.py, models_db.py)
+│   ├── database/                       # Relational database persistence (database.py, models.py)
 │   ├── core/                           # Platform core configuration (config.py, constants.py, clinical_gate.py)
 │   ├── training/                       # Dedicated model training scripts (train_luna16_3d.py, train_classifier.py)
 │   ├── tests/                          # Automated pytest test suites
@@ -295,7 +295,7 @@ The `PipelineOrchestrator` runs 11 stages as an async DAG:
 |---|-------|--------|
 | 0 | DICOM QA | `dicom/validator.py` |
 | 1 | CT Preprocessing | `preprocessing/ct_pipeline.py` |
-| 2 | Segmentation | `backend/segmentation/service.py` |
+| 2 | Segmentation | `pipeline/stages/segmentation.py` (`segmentation/morphology.py`) |
 | 3 | Detection | `pipeline/stages/detection.py` |
 | 4 | Classification | `pipeline/stages/classification.py` |
 | 5 | Radiomics | `pipeline/radiomics/pipeline.py` |

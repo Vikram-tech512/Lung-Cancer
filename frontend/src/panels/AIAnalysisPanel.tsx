@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { BrainCircuit, Play, CheckCircle2, AlertTriangle, Layers, Clock, Cpu, HardDrive, ShieldCheck, ArrowRight, Loader2, Info } from 'lucide-react';
+import { Play, Loader2 } from 'lucide-react';
 import { API_BASE, getApiBase, getApiHeaders } from '../services/api';
 import { Panel } from '../components/ui/Panel';
 import { Badge } from '../components/ui/Badge';
@@ -58,7 +58,6 @@ export const AIAnalysisPanel: React.FC<AIAnalysisPanelProps> = ({ studyId = '' }
   }, []);
   const [inferenceMode, setInferenceMode] = useState<'fast_triage' | 'full'>('fast_triage');
   const [running, setRunning] = useState<boolean>(false);
-  const [jobId, setJobId] = useState<string | null>(null);
   const [progress, setProgress] = useState<number>(0);
   const [currentStage, setCurrentStage] = useState<string>('Ready for execution');
   const [executionResult, setExecutionResult] = useState<any>(null);
@@ -94,7 +93,6 @@ export const AIAnalysisPanel: React.FC<AIAnalysisPanelProps> = ({ studyId = '' }
       if (!res.ok) throw new Error('Failed to enqueue job');
       const data = await res.json();
       const jId = data.job_id;
-      setJobId(jId);
 
       // Async-job polling as default (SSE only if it works through the tunnel)
       let completed = false;

@@ -508,3 +508,127 @@ export async function fetchOverlayLayer(
     };
   }
 }
+
+export interface SliceThumbnailItem {
+  slice_index: number;
+  has_finding: boolean;
+  nodule_ids: string[];
+  image_data_url: string;
+}
+
+export interface StudyThumbnailsResponse {
+  study_id: string;
+  series_hash: string;
+  plane: string;
+  size: number;
+  window: string;
+  format: string;
+  total_slices: number;
+  finding_slice_indices: number[];
+  thumbnails: SliceThumbnailItem[];
+  cached: boolean;
+}
+
+export interface LungHistogramSide {
+  image_side: 'left' | 'right';
+  voxel_count: number;
+  mean_hu: number | null;
+  counts: number[];
+}
+
+export interface LungHuHistogramsResponse {
+  status: 'AVAILABLE' | 'UNAVAILABLE';
+  study_id: string;
+  label: string;
+  reason?: string;
+  hu_range: [number, number];
+  bin_width: number;
+  bin_edges?: number[];
+  midline_x?: number;
+  convention: string;
+  patient_right?: LungHistogramSide;
+  patient_left?: LungHistogramSide;
+  cached?: boolean;
+}
+
+export interface AllowlistedDicomTags {
+  study_id: string;
+  modality: string;
+  voxel_spacing: {
+    slice_thickness_mm: number;
+    pixel_spacing_mm: [number, number];
+  };
+  series_description: string;
+}
+
+export interface DemoBundleResponse {
+  status: 'AVAILABLE' | 'UNAVAILABLE';
+  source_files: string[];
+  operating_threshold?: number;
+  benchmark_summary?: Record<string, any>;
+  reason?: string;
+}
+
+export async function fetchStudyThumbnails(
+  studyId: string,
+  plane: 'axial' | 'coronal' | 'sagittal',
+  windowPreset: 'lung' | 'mediastinum',
+  size: number = 64,
+  fetchFn: typeof fetch = fetch,
+): Promise<StudyThumbnailsResponse | null> {
+  if (!studyId) return null;
+  const base = getApiBase();
+  const url = `${base}/study/${encodeURIComponent(studyId)}/thumbnails?plane=${encodeURIComponent(plane)}&window=${encodeURIComponent(windowPreset)}&size=${size}`;
+  const res = await trackedFetch(url, { headers: getApiHeaders() }, fetchFn);
+  if (!res.ok) return null;
+  return parseJsonResponse<StudyThumbnailsResponse>(res);
+}
+
+export async function fetchStudyLungHistograms(
+  studyId: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<LungHuHistogramsResponse | null> {
+  if (!studyId) return null;
+  const base = getApiBase();
+  const url = `${base}/study/${encodeURIComponent(studyId)}/lung-histograms`;
+  const res = await trackedFetch(url, { headers: getApiHeaders() }, fetchFn);
+  if (!res.ok) return null;
+  return parseJsonResponse<LungHuHistogramsResponse>(res);
+}
+
+export async function fetchStudyDicomTags(
+  studyId: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<AllowlistedDicomTags | null> {
+  if (!studyId) return null;
+  const base = getApiBase();
+  const url = `${base}/study/${encodeURIComponent(studyId)}/dicom-tags`;
+  const res = await trackedFetch(url, { headers: getApiHeaders() }, fetchFn);
+  if (!res.ok) return null;
+  return parseJsonResponse<AllowlistedDicomTags>(res);
+}
+
+export async function fetchDemoBundle(
+  fetchFn: typeof fetch = fetch,
+): Promise<DemoBundleResponse | null> {
+  const base = getApiBase();
+  const res = await trackedFetch(`${base}/demo/bundle`, { headers: getApiHeaders() }, fetchFn);
+  if (!res.ok) return null;
+  return parseJsonResponse<DemoBundleResponse>(res);
+}
+
+export async function fetchVoxelHu(
+  studyId: string,
+  z: number,
+  y: number,
+  x: number,
+  fetchFn: typeof fetch = fetch,
+): Promise<number | null> {
+  if (!studyId) return null;
+  const base = getApiBase();
+  const url = `${base}/study/${encodeURIComponent(studyId)}/voxel_hu?z=${Math.round(z)}&y=${Math.round(y)}&x=${Math.round(x)}`;
+  const res = await trackedFetch(url, { headers: getApiHeaders() }, fetchFn);
+  if (!res.ok) return null;
+  const data = await parseJsonResponse<{ hu?: number }>(res);
+  return typeof data?.hu === 'number' && Number.isFinite(data.hu) ? data.hu : null;
+}

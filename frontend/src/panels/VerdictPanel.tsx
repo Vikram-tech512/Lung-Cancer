@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { FileText, Download, Printer, CheckCircle2, ShieldAlert, AlertTriangle, UserCheck, Lock, ArrowLeft, Info, Check, X } from 'lucide-react';
-import { API_BASE, getApiBase, getApiHeaders } from '../services/api';
+import { Download, Printer, CheckCircle2, UserCheck, Check, X } from 'lucide-react';
+import { getApiBase, getApiHeaders } from '../services/api';
 import { Panel } from '../components/ui/Panel';
 import { Badge } from '../components/ui/Badge';
 
@@ -19,9 +19,8 @@ interface FindingSummary {
   review_status: string;
 }
 
-export const VerdictPanel: React.FC<VerdictPanelProps> = ({ noduleId, studyId = '' }) => {
+export const VerdictPanel: React.FC<VerdictPanelProps> = ({ studyId = '' }) => {
   const [findings, setFindings] = useState<FindingSummary[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
   const [assignedLungRads, setAssignedLungRads] = useState<string>('Lung-RADS 4A (Suspicious)');
   const [clinicianImpression, setClinicianImpression] = useState<string>('');
   const [readerName, setReaderName] = useState<string>('REVIEWER-SLOT-01');
@@ -50,12 +49,10 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({ noduleId, studyId = 
   useEffect(() => {
     if (!studyId || studyId === 'Not available') {
       setFindings([]);
-      setLoading(false);
       return;
     }
 
     const base = getApiBase();
-    setLoading(true);
     fetch(`${base}/nodules/${encodeURIComponent(studyId)}`, { headers: getApiHeaders() })
       .then(r => r.ok ? r.json() : null)
       .then(data => {
@@ -80,8 +77,7 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({ noduleId, studyId = 
           setClinicianImpression('No discrete suspicious nodules identified. Clinician review required before final sign-off.');
         }
       })
-      .catch(() => setFindings([]))
-      .finally(() => setLoading(false));
+      .catch(() => setFindings([]));
 
     // Fetch review audit logs
     fetch(`${base}/study/${encodeURIComponent(studyId)}/reviews`, { headers: getApiHeaders() })

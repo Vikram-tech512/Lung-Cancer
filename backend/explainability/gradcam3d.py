@@ -86,6 +86,8 @@ class GradCAM3D:
                         LABEL: MODEL ATTRIBUTION — NOT CLINICAL EVIDENCE
         """
         self.model.eval()
+        if not input_tensor.requires_grad:
+            input_tensor = input_tensor.detach().requires_grad_(True)
         output = self.model(input_tensor)
 
         if target_class is None:
@@ -159,6 +161,8 @@ class GradCAMPP3D(GradCAM3D):
     def generate(self, input_tensor: torch.Tensor,
                  target_class: Optional[int] = None) -> np.ndarray:
         self.model.eval()
+        if not input_tensor.requires_grad:
+            input_tensor = input_tensor.detach().requires_grad_(True)
         output = self.model(input_tensor)
 
         if target_class is None:

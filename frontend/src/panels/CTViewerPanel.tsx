@@ -1,9 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
-  SunMedium, ZoomIn, ZoomOut, RotateCcw, Crosshair, Eye, EyeOff,
-  AlertTriangle, Check, X, Edit3, ArrowRight, Ruler, ShieldAlert,
-  Info, Loader2, Upload, Activity, Clock, DollarSign, Database,
-  Layers, ChevronRight, ChevronDown, CheckCircle2, XCircle, Sparkles
+  ZoomIn, ZoomOut, RotateCcw, Eye, EyeOff,
+  AlertTriangle, X, Info, Loader2, Upload
 } from 'lucide-react';
 import { API_BASE, api, fetchCasesList, fetchProtectedSliceBlobUrl, getApiBase, getApiHeaders } from '../services/api';
 import { Badge } from '../components/ui/Badge';
@@ -52,7 +50,6 @@ type WindowPreset = 'lung' | 'mediastinum' | 'bone' | 'soft_tissue';
 
 export const CTViewerPanel: React.FC<CTViewerPanelProps> = ({
   studyId: initialStudyId,
-  onInspectNodule,
   onSelectStudy
 }) => {
   // Navigation & Studies State
@@ -63,8 +60,6 @@ export const CTViewerPanel: React.FC<CTViewerPanelProps> = ({
   const [uploading, setUploading] = useState<boolean>(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [benchmarkData, setBenchmarkData] = useState<any>(null);
-  const [jobProgress, setJobProgress] = useState<number | null>(null);
-  const [currentStageName, setCurrentStageName] = useState<string>('');
 
   // Viewer State
   const [viewingPlane, setViewingPlane] = useState<ViewingPlane>('axial');
@@ -74,7 +69,6 @@ export const CTViewerPanel: React.FC<CTViewerPanelProps> = ({
   const [sliceThickness, setSliceThickness] = useState<number>(1.25);
   const [pixelSpacing, setPixelSpacing] = useState<number[]>([0.703, 0.703]);
   const [sliceLoading, setSliceLoading] = useState<boolean>(false);
-  const [sliceHash, setSliceHash] = useState<string>('');
   const [cursorHU, setCursorHU] = useState<number | null>(null);
   const [cursorPos, setCursorPos] = useState<{ z: number; y: number; x: number }>({ z: 92, y: 256, x: 256 });
 
@@ -105,7 +99,7 @@ export const CTViewerPanel: React.FC<CTViewerPanelProps> = ({
   const [activeBottomTab, setActiveBottomTab] = useState<'report' | 'usage' | 'longitudinal'>('report');
   const [longitudinalData, setLongitudinalData] = useState<any>(null);
   const [doctorSigned, setDoctorSigned] = useState<boolean>(false);
-  const [signerName, setSignerName] = useState<string>('REVIEWER-SLOT-01');
+  const [signerName] = useState<string>('REVIEWER-SLOT-01');
   const [benchmarkSummary, setBenchmarkSummary] = useState<{
     recall?: number;
     medianErrorMm?: number;
@@ -254,7 +248,6 @@ export const CTViewerPanel: React.FC<CTViewerPanelProps> = ({
           if (active) setSliceLoading(false);
           return;
         }
-        setSliceHash(meta.slice_hash || '');
         if (meta.total_slices) setTotalSlices(meta.total_slices);
 
         const imgUrl = `${base}/study/${encodeURIComponent(activeStudyId)}/slice/${sliceIndex}/render?plane=${viewingPlane}&window=${windowPreset}`;
@@ -375,10 +368,6 @@ export const CTViewerPanel: React.FC<CTViewerPanelProps> = ({
     if (!blindReadMode) {
       const visibleFindings = findings.filter(f => (f.calibrated_probability ?? f.raw_probability ?? 0) >= riskThreshold);
       visibleFindings.forEach(finding => {
-        const cz = finding.center_zyx[0];
-        const cy = finding.center_zyx[1];
-        const cx = finding.center_zyx[2];
-
         const loc = calculateMultiplanarLocalization(
           { nodule_id: finding.nodule_id, center_zyx: finding.center_zyx as [number, number, number], diameter_mm: finding.diameter_mm },
           sliceIndex,
@@ -591,8 +580,7 @@ export const CTViewerPanel: React.FC<CTViewerPanelProps> = ({
 
   // 10. Trigger Pipeline with Triage Mode Selection
   const handleTriggerRun = async (mode: 'fast_triage' | 'full') => {
-    setJobProgress(10);
-    setCurrentStageName('Submitting to queue…');
+    setInferenceMode(mode);
     try {
       const res = await fetch(`${API_BASE}/jobs`, {
         method: 'POST',
@@ -609,22 +597,18 @@ export const CTViewerPanel: React.FC<CTViewerPanelProps> = ({
             const pRes = await fetch(`${API_BASE}/jobs/${jobId}`);
             if (pRes.ok) {
               const pData = await pRes.json();
-              setJobProgress(pData.progress_percent || 20);
-              setCurrentStageName(pData.current_stage || 'Processing…');
               if (pData.status === 'TRIAGE_COMPLETED' || pData.status === 'FULL_COMPLETED' || pData.status === 'FAILED') {
                 clearInterval(interval);
-                setJobProgress(null);
                 loadStudyDetails(activeStudyId);
               }
             }
           } catch {
             clearInterval(interval);
-            setJobProgress(null);
           }
         }, 300);
       }
     } catch {
-      setJobProgress(null);
+      // Ignore transient job submission errors
     }
   };
 
@@ -655,8 +639,6 @@ export const CTViewerPanel: React.FC<CTViewerPanelProps> = ({
       setUploading(false);
     }
   };
-
-  const activeFinding = findings.find(f => f.nodule_id === selectedFindingId) || findings[0] || null;
 
   return (
     <div style={{
@@ -1224,7 +1206,6 @@ export const CTViewerPanel: React.FC<CTViewerPanelProps> = ({
               .map(finding => {
                 const isSelected = finding.nodule_id === selectedFindingId;
                 const prob = finding.calibrated_probability ?? finding.raw_probability ?? 0.5;
-                const isBorderline = prob >= 0.40 && prob <= 0.65;
                 const cz = finding.center_zyx[0];
                 const cy = finding.center_zyx[1];
                 const cx = finding.center_zyx[2];

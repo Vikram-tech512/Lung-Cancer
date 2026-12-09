@@ -2053,6 +2053,102 @@ def get_study_voxel_hu(study_id: str, z: int, y: int, x: int):
     }
 
 
+@app.get("/api/v2/study/{study_id}/thumbnails")
+def get_study_thumbnails(
+    study_id: str,
+    plane: str = "axial",
+    window: str = "lung",
+    size: int = 64,
+    format: str = "png",
+    max_items: int = 24,
+    wl: Optional[float] = None,
+    ww: Optional[float] = None,
+):
+    """Return cached slice thumbnails per plane along with finding slice indices."""
+    study = STUDY_STORE.get(study_id)
+    if not study:
+        raise HTTPException(status_code=404, detail="Study not found")
+    from backend.api.workstation_data import build_study_thumbnails
+    vol = volume_manager.get_volume(study_id, study)
+    return build_study_thumbnails(
+        vol=vol,
+        study=study,
+        plane=plane,
+        size=size,
+        window=window,
+        fmt=format,
+        max_items=max_items,
+        wl=wl,
+        ww=ww,
+    )
+
+
+@app.get("/api/v2/study/{study_id}/slice/{slice_idx}/thumbnail")
+def get_single_slice_thumbnail(
+    study_id: str,
+    slice_idx: int,
+    plane: str = "axial",
+    window: str = "lung",
+    size: int = 64,
+    format: str = "png",
+    wl: Optional[float] = None,
+    ww: Optional[float] = None,
+):
+    """Return a cached small JPEG or PNG slice thumbnail (default 64px)."""
+    study = STUDY_STORE.get(study_id)
+    if not study:
+        raise HTTPException(status_code=404, detail="Study not found")
+    from backend.api.workstation_data import render_slice_thumbnail_bytes
+    vol = volume_manager.get_volume(study_id, study)
+    fmt_norm = "jpeg" if format.lower() in ("jpg", "jpeg") else "png"
+    raw_bytes, cached = render_slice_thumbnail_bytes(
+        vol=vol,
+        study_id=study_id,
+        plane=plane,
+        slice_idx=slice_idx,
+        size=size,
+        window=window,
+        fmt=fmt_norm,
+        wl=wl,
+        ww=ww,
+    )
+    media = "image/jpeg" if fmt_norm == "jpeg" else "image/png"
+    return Response(
+        content=raw_bytes,
+        media_type=media,
+        headers={"X-Thumbnail-Cache": "HIT" if cached else "MISS"},
+    )
+
+
+@app.get("/api/v2/study/{study_id}/lung-histograms")
+def get_study_lung_histograms(study_id: str):
+    """
+    Compute cached HU histograms from the study's algorithmic lung mask, split left/right at midline.
+    Returns UNAVAILABLE if no lung mask is available.
+    """
+    study = STUDY_STORE.get(study_id)
+    if not study:
+        raise HTTPException(status_code=404, detail="Study not found")
+    from backend.api.workstation_data import compute_lung_hu_histograms
+    vol = None
+    if "lung_mask" not in study or study["lung_mask"] is not None:
+        vol = volume_manager.get_volume(study_id, study)
+    return compute_lung_hu_histograms(vol=vol, study=study)
+
+
+@app.get("/api/v2/study/{study_id}/dicom-tags")
+def get_study_dicom_tags(study_id: str):
+    """
+    Return strictly allowlisted de-identified DICOM metadata
+    (pseudonymous study_id, modality, voxel_spacing, series_description).
+    """
+    study = STUDY_STORE.get(study_id)
+    if not study:
+        raise HTTPException(status_code=404, detail="Study not found")
+    from backend.api.workstation_data import extract_allowlisted_dicom_tags
+    return extract_allowlisted_dicom_tags(study)
+
+
 @app.get("/api/v2/xai/{nodule_id}/locate")
 @app.get("/xai/{nodule_id}/locate")
 def locate_nodule(nodule_id: str, study_id: Optional[str] = None):
@@ -2355,9 +2451,17 @@ def get_uncertainty_report(nodule_id: str, study_id: Optional[str] = None):
     }
 
 
+@app.get("/api/v2/demo/bundle")
+def get_demo_bundle():
+    """Return precomputed demo bundle derived strictly from real results/ files."""
+    from backend.api.workstation_data import build_demo_bundle
+    return build_demo_bundle()
+
+
 @app.post("/api/v2/demo/seed")
 def seed_demo_cases_explicit():
     """Explicitly seeds synthetic demo cases on user request (never called on module startup)."""
+    from backend.api.workstation_data import build_demo_bundle
     _seed_demo_case()
     demo_ids = ["CASE-DEMO-LIDC-0087", "CASE-DEMO-LIDC-0124", "CASE-NLST-4402"]
     return {
@@ -2366,6 +2470,7 @@ def seed_demo_cases_explicit():
         "is_synthetic": True,
         "data_tier": "SYNTHETIC_DEMO",
         "message": "Seeded synthetic demo studies for workstation evaluation.",
+        "demo_bundle": build_demo_bundle(),
     }
 
 @app.post("/api/v2/robustness/{nodule_id}")

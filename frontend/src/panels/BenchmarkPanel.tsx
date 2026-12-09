@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Award, CheckCircle2, Layers, Cpu, Clock, HardDrive, Shield, AlertTriangle, Info } from 'lucide-react';
+import { Info } from 'lucide-react';
 import { API_BASE } from '../services/api';
 import { Panel } from '../components/ui/Panel';
 import { Badge } from '../components/ui/Badge';

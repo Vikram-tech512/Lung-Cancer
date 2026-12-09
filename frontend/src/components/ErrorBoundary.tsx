@@ -33,8 +33,8 @@ export class RootErrorBoundary extends React.Component<
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
-            backgroundColor: 'var(--bg-page, #060b12)',
-            color: 'var(--text-primary, #e6edf3)',
+            backgroundColor: 'var(--bg-page, #000000)',
+            color: 'var(--text-primary, #ffffff)',
             padding: '24px',
             fontFamily: "var(--font-sans, 'Inter', system-ui, sans-serif)",
           }}
@@ -43,11 +43,10 @@ export class RootErrorBoundary extends React.Component<
             style={{
               maxWidth: '460px',
               width: '100%',
-              backgroundColor: 'var(--bg-card, #0a131c)',
-              border: '1px solid var(--accent-danger, #f43f5e)',
-              borderRadius: '6px',
-              padding: '20px',
-              boxShadow: '0 0 24px rgba(244, 63, 94, 0.18)',
+              backgroundColor: 'var(--bg-card, #1c1d20)',
+              border: '1px solid var(--accent-pink, #ff4d8d)',
+              borderRadius: '24px',
+              padding: '24px',
               textAlign: 'left',
             }}
           >
@@ -55,20 +54,19 @@ export class RootErrorBoundary extends React.Component<
               style={{
                 fontFamily: "var(--font-mono, 'JetBrains Mono', monospace)",
                 fontSize: '11px',
-                letterSpacing: '0.16em',
+                letterSpacing: '0.12em',
                 textTransform: 'uppercase',
-                color: 'var(--accent-danger, #f43f5e)',
+                color: 'var(--accent-pink, #ff4d8d)',
                 marginBottom: '6px',
               }}
             >
-              RUNTIME BOUNDARY
+              WORKSTATION BOUNDARY
             </div>
             <h2
               style={{
-                fontFamily: "var(--font-serif, 'Fraunces', Georgia, serif)",
-                fontSize: '22px',
-                fontWeight: 600,
-                color: 'var(--text-primary, #e6edf3)',
+                fontSize: '20px',
+                fontWeight: 700,
+                color: 'var(--text-primary, #ffffff)',
                 marginBottom: '8px',
               }}
             >
@@ -76,9 +74,9 @@ export class RootErrorBoundary extends React.Component<
             </h2>
             <p
               style={{
-                color: 'var(--text-muted, #7d8b99)',
+                color: 'var(--text-muted, #8b909c)',
                 fontSize: '13px',
-                marginBottom: '16px',
+                marginBottom: '18px',
                 wordBreak: 'break-word',
               }}
             >
@@ -88,16 +86,13 @@ export class RootErrorBoundary extends React.Component<
               type="button"
               onClick={() => window.location.reload()}
               style={{
-                background: 'var(--btn-cyan, #19c3dc)',
-                color: '#060b12',
+                background: 'var(--accent-blue, #2f7cff)',
+                color: '#0b0c0e',
                 border: 'none',
-                borderRadius: '4px',
-                padding: '8px 16px',
-                fontFamily: "var(--font-mono, 'JetBrains Mono', monospace)",
-                fontSize: '11px',
+                borderRadius: '9999px',
+                padding: '9px 18px',
+                fontSize: '12px',
                 fontWeight: 700,
-                letterSpacing: '0.12em',
-                textTransform: 'uppercase',
                 cursor: 'pointer',
               }}
             >

@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { GitBranch, Activity, Clock, Layers, ShieldCheck, Terminal, Info } from 'lucide-react';
 import { API_BASE } from '../services/api';
 import { Panel } from '../components/ui/Panel';
 import { Badge } from '../components/ui/Badge';

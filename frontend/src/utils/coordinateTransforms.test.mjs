@@ -478,252 +478,209 @@ describe('Phase 7: Backend HTML 200 Fallback Rejection & Root ErrorBoundary', ()
   });
 });
 
-describe('Phase 8: UI Reference Phase 1 Card, Intake & CaseLog Logic', () => {
-  test('Test 23: ReferenceCard renders vertical bar, mono eyebrow, serif heading, and state accents', async () => {
+describe('Phase 8: Rounded Dark Workstation Phase 1 Tokens, Notched Cards & Shell Logic', () => {
+  test('Test 23: NotchedCard generates SVG notch path and probability bands with >=4.5:1 contrast foreground', async () => {
     const React = (await import('react')).default;
     const { renderToStaticMarkup } = await import('react-dom/server');
-    const { ReferenceCard, ReferenceStateBlock, formatCardEyebrow, getCardAccentClass } = await import('../components/ui/ReferenceCard.tsx');
+    const {
+      NotchedCard,
+      WorkstationStateBlock,
+      buildNotchedCardPath,
+      getProbabilityBand,
+      FROZEN_OPERATING_THRESHOLD,
+    } = await import('../components/ui/NotchedCard.tsx');
 
-    assert.equal(formatCardEyebrow(' 01 · intake '), '01 · INTAKE');
-    assert.equal(getCardAccentClass('amber'), 'ref-card--amber');
-    assert.equal(getCardAccentClass('danger'), 'ref-card--danger');
-    assert.equal(getCardAccentClass('green'), 'ref-card--green');
-    assert.equal(getCardAccentClass('default'), '');
+    assert.equal(FROZEN_OPERATING_THRESHOLD, 0.5872);
+    const path = buildNotchedCardPath(320, 140, 24, 52, 14);
+    assert.ok(path.startsWith('M 24 0'));
+    assert.ok(path.endsWith('Z'));
+    assert.match(path, /Q 320 0 320 24/);
+
+    const high = getProbabilityBand(0.75);
+    assert.equal(high.band, 'at_or_above');
+    assert.equal(high.bg, '#ff5a2a');
+    assert.equal(high.fg, '#0b0c0e');
+    assert.equal(high.label, 'At/above threshold');
+
+    const mid = getProbabilityBand(0.45);
+    assert.equal(mid.band, 'just_below');
+    assert.equal(mid.bg, '#8b7bff');
+    assert.equal(mid.fg, '#0b0c0e');
+
+    const low = getProbabilityBand(0.15);
+    assert.equal(low.band, 'lower');
+    assert.equal(low.bg, '#36cfc9');
+    assert.equal(low.fg, '#0b0c0e');
+
+    const none = getProbabilityBand(null);
+    assert.equal(none.band, 'unassessed');
+    assert.equal(none.fg, '#ffffff');
 
     const cardHtml = renderToStaticMarkup(
       React.createElement(
-        ReferenceCard,
-        { sectionLabel: '05 · Verdict', heading: 'Classification', stateAccent: 'cyan' },
-        React.createElement(ReferenceStateBlock, { variant: 'empty', message: 'Not assessed yet' }),
+        NotchedCard,
+        { fill: high.bg, textColor: high.fg, actionAriaLabel: 'Jump to finding' },
+        React.createElement('span', null, high.label),
       ),
     );
-    assert.match(cardHtml, /ref-card--cyan/);
-    assert.match(cardHtml, /ref-card-bar/);
-    assert.match(cardHtml, /05 · VERDICT/);
-    assert.match(cardHtml, /Classification/);
-    assert.match(cardHtml, /Not assessed yet/);
+    assert.match(cardHtml, /ws-notch-card/);
+    assert.match(cardHtml, /At\/above threshold/);
+    assert.match(cardHtml, /Jump to finding/);
 
     const errHtml = renderToStaticMarkup(
-      React.createElement(ReferenceStateBlock, { variant: 'error', message: 'Backend unreachable', detail: 'HTTP 502' }),
+      React.createElement(WorkstationStateBlock, { variant: 'error', message: 'Offline', detail: 'HTTP 502' }),
     );
-    assert.match(errHtml, /ref-state--error/);
-    assert.match(errHtml, /Backend unreachable/);
-    assert.match(errHtml, /HTTP 502/);
+    assert.match(errHtml, /ws-state--error/);
+    assert.match(errHtml, /Offline/);
   });
 
-  test('Test 24: IntakeCard helpers format file sizes and reference selected-file string cleanly', async () => {
+  test('Test 24: NavPillBar & ScanSelectorStrip render logo-less brand, nav pills, split badges, and intake triggers', async () => {
     const React = (await import('react')).default;
     const { renderToStaticMarkup } = await import('react-dom/server');
-    const { IntakeCard, formatFileSize, formatSelectedFileLine } = await import('../components/IntakeCard.tsx');
+    const { NavPillBar } = await import('../components/NavPillBar.tsx');
+    const { ScanSelectorStrip, getSplitBadgeStyle } = await import('../components/ScanSelectorStrip.tsx');
 
-    assert.equal(formatFileSize(512), '512 B');
-    assert.equal(formatFileSize(2048), '2.0 KB');
-    assert.equal(formatFileSize(5 * 1024 * 1024), '5.00 MB');
-    assert.equal(formatFileSize(-1), '0 B');
-    assert.equal(formatSelectedFileLine('scan.zip', 2048), '→ scan.zip (2.0 KB)');
+    assert.equal(getSplitBadgeStyle('test').label, 'TEST');
+    assert.equal(getSplitBadgeStyle('validation').label, 'VAL');
+    assert.equal(getSplitBadgeStyle('train').label, 'TRAIN');
 
-    const html = renderToStaticMarkup(
-      React.createElement(IntakeCard, { onStudyLoaded: () => {} }),
-    );
-    assert.match(html, /01 · INTAKE/);
-    assert.match(html, /Submit Imaging/);
-    assert.match(html, /Drop CT study \(DICOM zip or MHD\+RAW\)/);
-    assert.match(html, /CHOOSE FILE/);
-    assert.match(html, /LOAD EXAMPLE SCAN/);
-  });
-
-  test('Test 25: CaseLogCard helpers normalize status badges and format case metadata safely', async () => {
-    const React = (await import('react')).default;
-    const { renderToStaticMarkup } = await import('react-dom/server');
-    const { CaseLogCard, normalizeCaseBadge, formatCaseMeta } = await import('../components/CaseLogCard.tsx');
-
-    assert.deepEqual(normalizeCaseBadge({ study_id: 'S1', qc_status: 'PASS' }), { label: 'PASS', tone: 'green' });
-    assert.deepEqual(normalizeCaseBadge({ study_id: 'S2', qc_status: 'WARNING' }), { label: 'WARNING', tone: 'amber' });
-    assert.deepEqual(normalizeCaseBadge({ study_id: 'S3', qc_status: 'REJECT' }), { label: 'REJECT', tone: 'danger' });
-    assert.deepEqual(normalizeCaseBadge({ study_id: 'S4', is_demo: true }), { label: 'DEMO', tone: 'cyan' });
-    assert.deepEqual(normalizeCaseBadge({ study_id: 'S5' }), { label: 'LOGGED', tone: 'neutral' });
-
-    assert.equal(
-      formatCaseMeta({ study_id: 'S1', patient_id: 'PT-1', slice_count: 196, study_date: '2026-12-06' }),
-      'PT-1 · 196 slices · 2026-12-06',
-    );
-    assert.equal(formatCaseMeta({ study_id: 'S2' }), 'Metadata awaiting acquisition');
-
-    const loadingHtml = renderToStaticMarkup(
-      React.createElement(CaseLogCard, { activeStudyId: '', onSelectStudy: () => {} }),
-    );
-    assert.match(loadingHtml, /02 · CASE LOG/);
-    assert.match(loadingHtml, /Session History/);
-    assert.match(loadingHtml, /Loading session history/);
-  });
-});
-
-describe('Phase 9: UI Reference Phase 2 & 3 Viewer, Verdict, Morphometry & Telemetry', () => {
-  test('Test 26: MultimodalViewerCard formats titles and honest overlay states cleanly', async () => {
-    const React = (await import('react')).default;
-    const { renderToStaticMarkup } = await import('react-dom/server');
-    const { MultimodalViewerCard, formatViewerTitle, describeOverlayStatus } = await import('../components/MultimodalViewerCard.tsx');
-
-    const cand = { nodule_id: 'CAND-01', center_zyx: [45, 210, 180], diameter_mm: 11.4, calibrated_probability: 0.742 };
-    assert.equal(formatViewerTitle('STUDY-1', [cand], cand, 0), 'Candidate 1 of 1 · p = 0.742');
-    assert.equal(formatViewerTitle('STUDY-1', [], null, -1), 'Study STUDY-1 · 0 candidates');
-    assert.equal(formatViewerTitle('', [], null, -1), 'No candidate selected');
-
-    assert.equal(
-      describeOverlayStatus('ATTENTION', { tab: 'ATTENTION', status: 'UNAVAILABLE', modelStatus: 'not trained', reason: 'Swin Transformer 3D is not trained', matrix: null }, false, true).tone,
-      'amber',
-    );
-    assert.match(
-      describeOverlayStatus('GRAD-CAM', { tab: 'GRAD-CAM', status: 'NO_ATTRIBUTION_SIGNAL', reason: 'Zero gradient', matrix: null }, false, true).text,
-      /NO_ATTRIBUTION_SIGNAL/,
-    );
-    assert.match(
-      describeOverlayStatus('SEGMENTATION', { tab: 'SEGMENTATION', status: 'GENERATED', modelStatus: 'Region-grown 3D mask (3D U-Net / nnU-Net not trained)', matrix: [[1]] }, false, true).text,
-      /Region-grown 3D mask/,
-    );
-
-    const html = renderToStaticMarkup(
-      React.createElement(MultimodalViewerCard, {
-        studyId: 'CASE-01',
+    const navHtml = renderToStaticMarkup(
+      React.createElement(NavPillBar, {
+        activeSection: 'workstation',
+        onSelectSection: () => {},
         backendReady: true,
         backendStatusText: 'Connected',
         activeEndpointDisplay: '/api/v2',
-        candidates: [cand],
-        selectedCandidate: cand,
-        selectedCandidateIndex: 0,
-        sliceCount: 120,
-        sliceThickness: 1.25,
-        pixelSpacing: [0.7, 0.7],
-        viewerPlane: 'AXIAL',
+        showHelp: false,
+        onToggleHelp: () => {},
+        showNotifications: false,
+        onToggleNotifications: () => {},
+        showBackendSettings: false,
+        onToggleBackendSettings: () => {},
+        customUrlInput: '',
+        onChangeCustomUrl: () => {},
+        apiKeyInput: '',
+        onChangeApiKey: () => {},
+        onSaveSettings: () => {},
+        onResetSettings: () => {},
+      }),
+    );
+    assert.match(navHtml, /Lung Cancer AI Research/);
+    assert.match(navHtml, /Workstation/);
+    assert.match(navHtml, /Library/);
+    assert.match(navHtml, /Benchmark/);
+    assert.match(navHtml, /Reports/);
+    assert.match(navHtml, /Settings/);
+
+    const stripHtml = renderToStaticMarkup(
+      React.createElement(ScanSelectorStrip, {
+        scans: [{ filename: 'scan_01.mhd', studyId: 'SCAN-01', split: 'test' }],
+        selectedIndex: 0,
+        onSelectIndex: () => {},
+        onUploadFile: () => {},
+        onLoadExampleScan: () => {},
+        onLoadDemoCases: () => {},
+      }),
+    );
+    assert.match(stripHtml, /Review the/);
+    assert.match(stripHtml, /Lung CT findings/);
+    assert.match(stripHtml, /TEST/);
+    assert.match(stripHtml, /Upload/);
+    assert.match(stripHtml, /Load example scan/);
+  });
+
+  test('Test 25: WorkstationTabs and 3-column shell cards render honest states, schematic label, and algorithmic lung mask label', async () => {
+    const React = (await import('react')).default;
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { WorkstationTabs } = await import('../components/WorkstationTabs.tsx');
+    const { ResultsAndFindingsColumn } = await import('../components/ResultsAndFindingsColumn.tsx');
+    const { ViewerAndSchematicColumn } = await import('../components/ViewerAndSchematicColumn.tsx');
+    const { MetricsAndFindingsColumn } = await import('../components/MetricsAndFindingsColumn.tsx');
+
+    const tabsHtml = renderToStaticMarkup(
+      React.createElement(WorkstationTabs, {
+        plane: 'Axial',
         onChangePlane: () => {},
-        viewerTab: 'SEGMENTATION',
-        onChangeTab: () => {},
-        overlayOpacity: 65,
+        overlay: 'Segmentation',
+        onChangeOverlay: () => {},
+        opacity: 65,
         onChangeOpacity: () => {},
-        sliceIndex: 45,
-        onChangeSliceIndex: () => {},
+        contentTab: 'All',
+        onChangeContentTab: () => {},
+      }),
+    );
+    assert.match(tabsHtml, /Axial/);
+    assert.match(tabsHtml, /Coronal/);
+    assert.match(tabsHtml, /Sagittal/);
+    assert.match(tabsHtml, /Segmentation/);
+    assert.match(tabsHtml, /Attention/);
+    assert.match(tabsHtml, /Grad-CAM/);
+    assert.match(tabsHtml, /Saliency/);
+    assert.match(tabsHtml, /Findings/);
+    assert.match(tabsHtml, /Evidence/);
+    assert.match(tabsHtml, /Audit/);
+
+    const leftHtml = renderToStaticMarkup(
+      React.createElement(ResultsAndFindingsColumn, {
+        studyId: '',
+        backendReady: true,
+        plane: 'Axial',
+        lesionMode: 'lesion',
+        onToggleLesionMode: () => {},
+        operatingThreshold: 0.5872,
+        findings: [],
+        selectedNoduleId: '',
+        onSelectFinding: () => {},
+      }),
+    );
+    assert.match(leftHtml, /Results Summary/);
+    assert.match(leftHtml, /0\.5872/);
+    assert.match(leftHtml, /Findings Table/);
+
+    const centerHtml = renderToStaticMarkup(
+      React.createElement(ViewerAndSchematicColumn, {
+        studyId: '',
+        backendReady: true,
+        backendStatusText: 'Connected',
+        activeEndpointDisplay: '/api/v2',
+        plane: 'Axial',
+        overlay: 'Attention',
+        opacity: 65,
+        lesionMode: 'lesion',
+        sliceIdx: 0,
+        onChangeSliceIdx: () => {},
+        findings: [],
+        selectedNoduleId: '',
+        onJumpToFinding: () => {},
+        dicomTags: null,
+        volumeShape: [184, 512, 512],
+        spacingZyx: [1.25, 0.703, 0.703],
+        operatingThreshold: 0.5872,
         onOpenFullViewer: () => {},
       }),
     );
-    assert.match(html, /03 · MULTIMODAL VIEWER/);
-    assert.match(html, /Candidate 1 of 1 · p = 0.742/);
-    assert.match(html, /SEGMENTATION/);
-    assert.match(html, /ATTENTION/);
-    assert.match(html, /GRAD-CAM/);
-    assert.match(html, /SALIENCY/);
-    assert.match(html, /OPACITY/);
-  });
+    assert.match(centerHtml, /Volumetric CT Viewport/);
+    assert.match(centerHtml, /Attention: not trained/);
+    assert.match(centerHtml, /schematic/);
 
-  test('Test 27: VerdictCard derives NODULE CANDIDATE / NOT ASSESSED, MC-dropout uncertainty, and 30-pass strip without benign/malignant claims', async () => {
-    const React = (await import('react')).default;
-    const { renderToStaticMarkup } = await import('react-dom/server');
-    const { VerdictCard, deriveVerdictSummary } = await import('../components/VerdictCard.tsx');
-
-    const empty = deriveVerdictSummary(null, true);
-    assert.equal(empty.verdictLabel, 'NOT ASSESSED');
-    assert.equal(empty.uncertaintyChip, 'UNCERTAINTY N/A');
-
-    const fastTriage = deriveVerdictSummary({ nodule_id: 'C1', center_zyx: [1, 2, 3], diameter_mm: 8, calibrated_probability: 0.61 }, true);
-    assert.equal(fastTriage.verdictLabel, 'NODULE CANDIDATE');
-    assert.equal(fastTriage.uncertaintyChip, 'UNCERTAINTY N/A');
-    assert.equal(fastTriage.mcProbabilities, null);
-
-    const mc30 = Array.from({ length: 30 }, (_, i) => (i % 2 === 0 ? 0.62 : 0.66));
-    const fullMode = deriveVerdictSummary(
-      { nodule_id: 'C1', center_zyx: [1, 2, 3], diameter_mm: 8, calibrated_probability: 0.64, mc_probabilities: mc30, mc_std: 0.02 },
-      true,
-    );
-    assert.equal(fullMode.verdictLabel, 'NODULE CANDIDATE');
-    assert.equal(fullMode.uncertaintyChip, 'LOW');
-    assert.equal(fullMode.mcProbabilities?.length, 30);
-
-    const fastHtml = renderToStaticMarkup(
-      React.createElement(VerdictCard, {
-        studyId: 'S1',
-        candidate: { nodule_id: 'C1', center_zyx: [1, 2, 3], diameter_mm: 8, calibrated_probability: 0.61 },
+    const rightHtml = renderToStaticMarkup(
+      React.createElement(MetricsAndFindingsColumn, {
         backendReady: true,
-        fullModeRunning: false,
-        onRunFullMode: () => {},
+        studyId: '',
+        latencyMs: null,
+        findings: [],
+        selectedNoduleId: '',
+        operatingThreshold: 0.5872,
+        onJumpToFinding: () => {},
+        histograms: null,
       }),
     );
-    assert.match(fastHtml, /NODULE CANDIDATE/);
-    assert.match(fastHtml, /Not computed \(full mode only\)/);
-    assert.doesNotMatch(fastHtml, /malignant|benign/i);
-
-    const fullHtml = renderToStaticMarkup(
-      React.createElement(VerdictCard, {
-        studyId: 'S1',
-        candidate: { nodule_id: 'C1', center_zyx: [1, 2, 3], diameter_mm: 8, calibrated_probability: 0.64, mc_probabilities: mc30, mc_std: 0.02 },
-        backendReady: true,
-        fullModeRunning: false,
-        onRunFullMode: () => {},
-      }),
-    );
-    assert.match(fullHtml, /30 passes/);
-    assert.match(fullHtml, /LOW/);
+    assert.match(rightHtml, /Candidates/);
+    assert.match(rightHtml, /Uncertainty/);
+    assert.match(rightHtml, /algorithmic lung mask/);
   });
 
-  test('Test 28: MorphometryCard formats valid region-grown descriptors and falls back to N/A on invalid mask', async () => {
-    const React = (await import('react')).default;
-    const { renderToStaticMarkup } = await import('react-dom/server');
-    const { MorphometryCard, formatMorphometryDescriptors } = await import('../components/MorphometryCard.tsx');
-
-    const valid = formatMorphometryDescriptors({
-      nodule_id: 'C1',
-      center_zyx: [50, 120, 140],
-      diameter_mm: 10.2,
-      morphometry: {
-        mask_valid: true,
-        volume_mm3: 555.4,
-        effective_diameter_mm: 10.2,
-        sphericity: 0.912,
-        irregularity: 0.088,
-        centroid_zyx: [50, 120, 140],
-        centroid_mm: [98.0, 84.0, 62.5],
-      },
-    });
-    assert.equal(valid.maskValid, true);
-    assert.equal(valid.rows.find((r) => r.label === 'COMPACTNESS')?.value, '0.912');
-    assert.equal(valid.rows.find((r) => r.label === 'IRREGULARITY')?.value, '0.088');
-
-    const invalid = formatMorphometryDescriptors({
-      nodule_id: 'C2',
-      center_zyx: [50, 120, 140],
-      diameter_mm: 10.2,
-      morphometry: { mask_valid: false, mask_status: 'EMPTY', sphericity: null, irregularity: null },
-    });
-    assert.equal(invalid.maskValid, false);
-    assert.equal(invalid.rows.find((r) => r.label === 'VOLUME')?.value, 'N/A');
-    assert.equal(invalid.rows.find((r) => r.label === 'COMPACTNESS')?.value, 'N/A');
-    assert.equal(invalid.rows.find((r) => r.label === 'IRREGULARITY')?.value, 'N/A');
-
-    const html = renderToStaticMarkup(React.createElement(MorphometryCard, { candidate: null }));
-    assert.match(html, /06 · MORPHOMETRY/);
-    assert.match(html, /1\.0 = perfect sphere/);
-    assert.match(html, /0 = smooth/);
-  });
-
-  test('Test 29: FindingsListCard renders candidate actions and honest 0-candidate state', async () => {
-    const React = (await import('react')).default;
-    const { renderToStaticMarkup } = await import('react-dom/server');
-    const { FindingsListCard } = await import('../components/FindingsListCard.tsx');
-
-    const emptyStudyHtml = renderToStaticMarkup(
-      React.createElement(FindingsListCard, {
-        studyId: 'CASE-EMPTY',
-        loading: false,
-        backendReady: true,
-        candidates: [],
-        selectedCandidateId: '',
-        onSelectCandidate: () => {},
-        onReviewCandidate: () => {},
-        onOpenReport: () => {},
-      }),
-    );
-    assert.match(emptyStudyHtml, /No candidates detected/);
-  });
-
-  test('Test 30: API telemetry records X-Request-ID and X-Process-Time-Ms headers', async () => {
+  test('Test 26: API telemetry records X-Request-ID and X-Process-Time-Ms headers', async () => {
     const { recordApiTelemetry, getLastApiTelemetry } = await import('../services/api.ts');
     const fakeRes = new Response('{}', {
       status: 200,
@@ -736,5 +693,155 @@ describe('Phase 9: UI Reference Phase 2 & 3 Viewer, Verdict, Morphometry & Telem
     const snap = getLastApiTelemetry();
     assert.equal(snap.requestId, 'req-abc-123');
     assert.equal(snap.latencyMs, 43);
+  });
+});
+
+describe('Phase 9: Workstation Phase 2 Data Helpers, Bands, Locator & Physical Measure', () => {
+  test('Test 27: Probability bands enforce [0.5*thr, thr) constant boundaries and text labels', async () => {
+    const {
+      FROZEN_OPERATING_THRESHOLD,
+      JUST_BELOW_LOWER_RATIO,
+      JUST_BELOW_THRESHOLD_LOWER,
+      getProbabilityBand,
+    } = await import('../components/ui/NotchedCard.tsx');
+
+    assert.equal(JUST_BELOW_LOWER_RATIO, 0.5);
+    assert.ok(Math.abs(JUST_BELOW_THRESHOLD_LOWER - FROZEN_OPERATING_THRESHOLD * 0.5) < 1e-6);
+
+    assert.equal(getProbabilityBand(0.5872).band, 'at_or_above');
+    assert.equal(getProbabilityBand(0.5871).band, 'just_below');
+    assert.equal(getProbabilityBand(JUST_BELOW_THRESHOLD_LOWER).band, 'just_below');
+    assert.equal(getProbabilityBand(JUST_BELOW_THRESHOLD_LOWER - 0.001).band, 'lower');
+  });
+
+  test('Test 28: Three-plane finding jump, schematic lobe unavailable guard, and measure in mm', async () => {
+    const {
+      getFindingSlicesAllPlanes,
+      computeSchematicPin,
+      computePhysicalDistanceMm,
+      mapOverlayTabToApi,
+    } = await import('./workstationHelpers.ts');
+
+    const slices = getFindingSlicesAllPlanes([92.4, 170.2, 180.8]);
+    assert.deepEqual(slices, { Axial: 92, Coronal: 170, Sagittal: 181 });
+
+    const validPin = computeSchematicPin('NODULE-01', 'Right Upper Lobe (RUL)', [92, 170, 180], [184, 512, 512]);
+    assert.equal(validPin.pinPlaced, true);
+    assert.equal(validPin.lobeLabel, 'Right Upper Lobe (RUL)');
+    assert.ok(validPin.xSvg >= 36 && validPin.xSvg <= 72);
+
+    const missingLobePin = computeSchematicPin('NODULE-02', '', [92, 170, 180], [184, 512, 512]);
+    assert.equal(missingLobePin.pinPlaced, false);
+    assert.equal(missingLobePin.lobeLabel, 'lobe unavailable');
+
+    const unknownLobePin = computeSchematicPin('NODULE-03', 'Unknown', [92, 170, 180], [184, 512, 512]);
+    assert.equal(unknownLobePin.pinPlaced, false);
+    assert.equal(unknownLobePin.lobeLabel, 'lobe unavailable');
+
+    // Spacing [1.25, 0.5, 0.5] mm over [100, 200, 200]: axial span = 100mm x 100mm -> 0.1 delta = 10.0 mm
+    const distMm = computePhysicalDistanceMm(
+      { u: 0.2, v: 0.5 },
+      { u: 0.3, v: 0.5 },
+      'Axial',
+      [1.25, 0.5, 0.5],
+      [100, 200, 200],
+    );
+    assert.equal(distMm, 10.0);
+
+    assert.equal(mapOverlayTabToApi('Segmentation'), 'SEGMENTATION');
+    assert.equal(mapOverlayTabToApi('Attention'), 'ATTENTION');
+    assert.equal(mapOverlayTabToApi('Grad-CAM'), 'GRAD-CAM');
+    assert.equal(mapOverlayTabToApi('Saliency'), 'SALIENCY');
+  });
+
+  test('Test 29: Rendered Findings & Finding Cards display real MC samples and Lesion/Original toggle', async () => {
+    const React = (await import('react')).default;
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { MetricsAndFindingsColumn } = await import('../components/MetricsAndFindingsColumn.tsx');
+
+    const finding = {
+      nodule_id: 'NODULE-01',
+      center_zyx: [92, 170, 180],
+      diameter_mm: 14.8,
+      volume_mm3: 1696.5,
+      lobe: 'Right Upper Lobe (RUL)',
+      calibrated_probability: 0.72,
+      mc_probabilities: [0.71, 0.73, 0.72],
+      mc_std: 0.0082,
+    };
+
+    const htmlWithMc = renderToStaticMarkup(
+      React.createElement(MetricsAndFindingsColumn, {
+        backendReady: true,
+        studyId: 'CASE-01',
+        latencyMs: 18,
+        findings: [finding],
+        selectedNoduleId: 'NODULE-01',
+        operatingThreshold: 0.5872,
+        onJumpToFinding: () => {},
+        histograms: {
+          status: 'UNAVAILABLE',
+          study_id: 'CASE-01',
+          label: 'algorithmic lung mask',
+          reason: 'No lung mask is available for this study.',
+          hu_range: [-1200, 200],
+          bin_width: 50,
+          convention: 'DICOM',
+        },
+      }),
+    );
+    assert.match(htmlWithMc, /MC-dropout \(3 samples\)/);
+    assert.match(htmlWithMc, /At\/above threshold/);
+    assert.match(htmlWithMc, /Orange &gt;= 0\.5872/);
+    assert.match(htmlWithMc, /Purple \[0\.2936, 0\.5872\)/);
+    assert.match(htmlWithMc, /Teal &lt; 0\.2936/);
+    assert.match(htmlWithMc, /UNAVAILABLE/);
+  });
+
+  test('Test 30: Keyboard shortcuts resolve J/K/A/R/1/2/3 cleanly, ignore inputs, and Help renders shortcut list', async () => {
+    const React = (await import('react')).default;
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { resolveWorkstationShortcut } = await import('./workstationHelpers.ts');
+    const { NavPillBar } = await import('../components/NavPillBar.tsx');
+
+    assert.equal(resolveWorkstationShortcut('j', 'DIV', false), 'next_finding');
+    assert.equal(resolveWorkstationShortcut('K', 'BODY', false), 'prev_finding');
+    assert.equal(resolveWorkstationShortcut('a', 'BUTTON', false), 'accept_finding');
+    assert.equal(resolveWorkstationShortcut('r', 'DIV', false), 'reject_finding');
+    assert.equal(resolveWorkstationShortcut('1', 'DIV', false), 'plane_axial');
+    assert.equal(resolveWorkstationShortcut('2', 'DIV', false), 'plane_coronal');
+    assert.equal(resolveWorkstationShortcut('3', 'DIV', false), 'plane_sagittal');
+
+    // Ignored inside inputs/textareas/selects/contentEditable
+    assert.equal(resolveWorkstationShortcut('j', 'INPUT', false), null);
+    assert.equal(resolveWorkstationShortcut('a', 'TEXTAREA', false), null);
+    assert.equal(resolveWorkstationShortcut('1', 'SELECT', false), null);
+    assert.equal(resolveWorkstationShortcut('r', 'DIV', true), null);
+
+    const helpHtml = renderToStaticMarkup(
+      React.createElement(NavPillBar, {
+        activeSection: 'workstation',
+        onSelectSection: () => {},
+        backendReady: true,
+        backendStatusText: 'Connected',
+        activeEndpointDisplay: '/api/v2',
+        showHelp: true,
+        onToggleHelp: () => {},
+        showNotifications: false,
+        onToggleNotifications: () => {},
+        showBackendSettings: false,
+        onToggleBackendSettings: () => {},
+        customUrlInput: '',
+        onChangeCustomUrl: () => {},
+        apiKeyInput: '',
+        onChangeApiKey: () => {},
+        onSaveSettings: () => {},
+        onResetSettings: () => {},
+      }),
+    );
+    assert.match(helpHtml, /Keyboard Shortcuts/);
+    assert.match(helpHtml, /J \/ K/);
+    assert.match(helpHtml, /A \/ R/);
+    assert.match(helpHtml, /1 \/ 2 \/ 3/);
   });
 });
