@@ -47,7 +47,10 @@ def infer_nodule_crop(
     """
     import torch
     import torch.nn.functional as F
-    from skimage.transform import resize as sk_resize
+    try:
+        from skimage.transform import resize as sk_resize
+    except ImportError:
+        sk_resize = None
 
     if model is None:
         from backend.models.classification.resnet3d.model import resnet3d_50, ResNet3D18Half
@@ -71,13 +74,18 @@ def infer_nodule_crop(
         model = model.to(device).eval()
 
     if crop_volume.shape != input_size:
-        vol = sk_resize(
-            crop_volume,
-            input_size,
-            order=1,
-            preserve_range=True,
-            anti_aliasing=False,
-        ).astype(np.float32)
+        if sk_resize is not None:
+            vol = sk_resize(
+                crop_volume,
+                input_size,
+                order=1,
+                preserve_range=True,
+                anti_aliasing=False,
+            ).astype(np.float32)
+        else:
+            from scipy.ndimage import zoom as ndi_zoom
+            factors = tuple(t / float(s) for t, s in zip(input_size, crop_volume.shape))
+            vol = ndi_zoom(crop_volume.astype(np.float32), factors, order=1)
     else:
         vol = crop_volume.astype(np.float32)
 

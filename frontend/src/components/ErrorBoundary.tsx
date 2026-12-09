@@ -33,35 +33,77 @@ export class RootErrorBoundary extends React.Component<
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
-            backgroundColor: '#16181b',
-            color: '#e6edf3',
+            backgroundColor: 'var(--bg-page, #060b12)',
+            color: 'var(--text-primary, #e6edf3)',
             padding: '24px',
-            fontFamily: 'Inter, system-ui, sans-serif',
-            textAlign: 'center',
+            fontFamily: "var(--font-sans, 'Inter', system-ui, sans-serif)",
           }}
         >
-          <h2 style={{ fontSize: '18px', fontWeight: 600, color: '#e05252', marginBottom: '8px' }}>
-            Something went wrong
-          </h2>
-          <p style={{ color: '#8b949e', fontSize: '13px', maxWidth: '500px', marginBottom: '16px' }}>
-            {this.state.error?.message || 'An unexpected rendering error occurred.'}
-          </p>
-          <button
-            type="button"
-            onClick={() => window.location.reload()}
+          <div
             style={{
-              background: '#3b82c4',
-              color: '#ffffff',
-              border: 'none',
-              borderRadius: '2px',
-              padding: '8px 16px',
-              fontSize: '12px',
-              fontWeight: 500,
-              cursor: 'pointer',
+              maxWidth: '460px',
+              width: '100%',
+              backgroundColor: 'var(--bg-card, #0a131c)',
+              border: '1px solid var(--accent-danger, #f43f5e)',
+              borderRadius: '6px',
+              padding: '20px',
+              boxShadow: '0 0 24px rgba(244, 63, 94, 0.18)',
+              textAlign: 'left',
             }}
           >
-            Reload
-          </button>
+            <div
+              style={{
+                fontFamily: "var(--font-mono, 'JetBrains Mono', monospace)",
+                fontSize: '11px',
+                letterSpacing: '0.16em',
+                textTransform: 'uppercase',
+                color: 'var(--accent-danger, #f43f5e)',
+                marginBottom: '6px',
+              }}
+            >
+              RUNTIME BOUNDARY
+            </div>
+            <h2
+              style={{
+                fontFamily: "var(--font-serif, 'Fraunces', Georgia, serif)",
+                fontSize: '22px',
+                fontWeight: 600,
+                color: 'var(--text-primary, #e6edf3)',
+                marginBottom: '8px',
+              }}
+            >
+              Something went wrong
+            </h2>
+            <p
+              style={{
+                color: 'var(--text-muted, #7d8b99)',
+                fontSize: '13px',
+                marginBottom: '16px',
+                wordBreak: 'break-word',
+              }}
+            >
+              {this.state.error?.message || 'An unexpected rendering error occurred.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              style={{
+                background: 'var(--btn-cyan, #19c3dc)',
+                color: '#060b12',
+                border: 'none',
+                borderRadius: '4px',
+                padding: '8px 16px',
+                fontFamily: "var(--font-mono, 'JetBrains Mono', monospace)",
+                fontSize: '11px',
+                fontWeight: 700,
+                letterSpacing: '0.12em',
+                textTransform: 'uppercase',
+                cursor: 'pointer',
+              }}
+            >
+              Reload
+            </button>
+          </div>
         </div>
       );
     }

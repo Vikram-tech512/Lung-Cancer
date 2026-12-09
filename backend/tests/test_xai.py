@@ -489,3 +489,61 @@ class TestXAIIntegrityRequirements:
             assert res["slice_index"] == 32
         finally:
             volume_manager._volumes.pop(study_id, None)
+
+    def test_attention_rollout_honestly_reports_not_trained(self):
+        from pathlib import Path
+        from backend.explainability.on_demand_xai import compute_on_demand_xai
+        if Path("checkpoints_3d/swin3d_best.pt").is_file():
+            pytest.skip("swin3d_best.pt present")
+        res = compute_on_demand_xai("ANY-STUDY", "NODULE-01", [16, 16, 16], method="attention_rollout3d")
+        assert res["generation_status"] == "UNAVAILABLE"
+        assert res["model_status"] == "not trained"
+        assert res["heatmap_matrix"] is None
+        assert res["is_placeholder"] is False
+
+    def test_integrated_gradients_saliency_and_segmentation_endpoints(self, tmp_path, monkeypatch):
+        from fastapi.testclient import TestClient
+        from backend.api.service import app, STUDY_STORE
+        from backend.dicom.volume_manager import volume_manager, StudyVolume
+
+        _mount_tmp_xai_checkpoint(tmp_path, monkeypatch)
+        vol = np.full((64, 64, 64), -850.0, dtype=np.float32)
+        zz, yy, xx = np.ogrid[:64, :64, :64]
+        vol[((zz - 32) ** 2 + (yy - 32) ** 2 + (xx - 32) ** 2) <= 36] = 45.0
+
+        study_id = "STUDY-SEG-SAL-TEST"
+        volume_manager.register_volume(study_id, StudyVolume(study_id, vol, spacing_mm=(1.0, 1.0, 1.0)))
+        STUDY_STORE[study_id] = {
+            "study_id": study_id,
+            "is_synthetic": False,
+            "slice_thickness": 1.0,
+            "pixel_spacing": [1.0, 1.0],
+            "nodules": [
+                {
+                    "nodule_id": "NODULE-01",
+                    "center_zyx": [32, 32, 32],
+                    "diameter_mm": 12.0,
+                    "lobe": "RUL",
+                }
+            ],
+        }
+        try:
+            client = TestClient(app)
+            seg_res = client.get(f"/api/v2/segmentation/NODULE-01?study_id={study_id}&plane=axial&slice_index=32")
+            assert seg_res.status_code == 200
+            assert "X-Request-ID" in seg_res.headers
+            assert "X-Process-Time-Ms" in seg_res.headers
+            seg = seg_res.json()
+            assert seg["generation_status"] == "GENERATED"
+            assert "not trained" in seg["model_status"]
+            assert len(seg["mask_matrix"]) == 64
+            assert seg["morphometry"]["sphericity"] is not None
+            assert seg["morphometry"]["irregularity"] is not None
+
+            sal_res = client.get(f"/api/v2/xai/NODULE-01/integrated_gradients?study_id={study_id}&plane=axial&slice_index=32")
+            assert sal_res.status_code == 200
+            sal = sal_res.json()
+            assert sal["generation_status"] in ("GENERATED", "NO_ATTRIBUTION_SIGNAL")
+        finally:
+            STUDY_STORE.pop(study_id, None)
+            volume_manager._volumes.pop(study_id, None)

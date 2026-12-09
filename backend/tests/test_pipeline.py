@@ -475,3 +475,47 @@ class Test3DRegionGrowing:
             max_diameter_mm=15.0,
         )
         assert res['is_oversized']
+        assert res['mask_valid'] is False
+        assert res['sphericity'] is None
+        assert res['irregularity'] is None
+
+    def test_region_grow_sphericity_and_irregularity(self):
+        from backend.segmentation.morphology import region_grow_3d, adaptive_region_grow_3d
+
+        # Smooth spherical lesion -> sphericity near 1.0, irregularity near 0.0
+        vol_sphere = np.full((36, 36, 36), -820.0, dtype=np.float32)
+        zz, yy, xx = np.ogrid[:36, :36, :36]
+        dist = np.sqrt((zz - 18) ** 2 + (yy - 18) ** 2 + (xx - 18) ** 2)
+        vol_sphere[dist <= 6.0] = 30.0
+
+        res_sph = adaptive_region_grow_3d(vol_sphere, (18, 18, 18), spacing_zyx_mm=(1.0, 1.0, 1.0))
+        assert res_sph['mask_valid'] is True
+        assert res_sph['sphericity'] is not None and res_sph['sphericity'] >= 0.90
+        assert res_sph['irregularity'] is not None and res_sph['irregularity'] <= 0.10
+        assert res_sph['centroid_zyx'] is not None
+
+        # Spiculated/irregular lesion -> lower sphericity, higher irregularity than sphere
+        vol_irreg = np.full((36, 36, 36), -820.0, dtype=np.float32)
+        vol_irreg[dist <= 5.0] = 30.0
+        vol_irreg[18, 18, 18:31] = 30.0
+        vol_irreg[18, 6:31, 18] = 30.0
+        vol_irreg[6:31, 18, 18] = 30.0
+
+        res_irr = region_grow_3d(vol_irreg, (18, 18, 18), spacing_zyx_mm=(1.0, 1.0, 1.0))
+        assert res_irr['mask_valid'] is True
+        assert res_irr['sphericity'] < res_sph['sphericity']
+        assert res_irr['irregularity'] > res_sph['irregularity']
+
+    def test_mc_dropout_30_passes_returns_full_signature(self):
+        from backend.pipeline.job_queue import JobQueueManager
+        jq = JobQueueManager()
+        crop = np.full((32, 32, 32), -800.0, dtype=np.float32)
+        zz, yy, xx = np.ogrid[:32, :32, :32]
+        crop[((zz - 16) ** 2 + (yy - 16) ** 2 + (xx - 16) ** 2) <= 36] = 40.0
+        mc = jq._run_mc_dropout(crop, num_passes=30)
+        assert mc["num_passes"] == 30
+        assert isinstance(mc["mc_probabilities"], list)
+        assert len(mc["mc_probabilities"]) == 30
+        assert all(0.0 <= p <= 1.0 for p in mc["mc_probabilities"])
+        assert mc["mc_std"] >= 0.0
+        assert mc["uncertainty_tier"] in ("Low", "Moderate", "High")

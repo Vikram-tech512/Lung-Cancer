@@ -477,3 +477,264 @@ describe('Phase 7: Backend HTML 200 Fallback Rejection & Root ErrorBoundary', ()
     assert.match(healthyHtml, /Healthy App/);
   });
 });
+
+describe('Phase 8: UI Reference Phase 1 Card, Intake & CaseLog Logic', () => {
+  test('Test 23: ReferenceCard renders vertical bar, mono eyebrow, serif heading, and state accents', async () => {
+    const React = (await import('react')).default;
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { ReferenceCard, ReferenceStateBlock, formatCardEyebrow, getCardAccentClass } = await import('../components/ui/ReferenceCard.tsx');
+
+    assert.equal(formatCardEyebrow(' 01 · intake '), '01 · INTAKE');
+    assert.equal(getCardAccentClass('amber'), 'ref-card--amber');
+    assert.equal(getCardAccentClass('danger'), 'ref-card--danger');
+    assert.equal(getCardAccentClass('green'), 'ref-card--green');
+    assert.equal(getCardAccentClass('default'), '');
+
+    const cardHtml = renderToStaticMarkup(
+      React.createElement(
+        ReferenceCard,
+        { sectionLabel: '05 · Verdict', heading: 'Classification', stateAccent: 'cyan' },
+        React.createElement(ReferenceStateBlock, { variant: 'empty', message: 'Not assessed yet' }),
+      ),
+    );
+    assert.match(cardHtml, /ref-card--cyan/);
+    assert.match(cardHtml, /ref-card-bar/);
+    assert.match(cardHtml, /05 · VERDICT/);
+    assert.match(cardHtml, /Classification/);
+    assert.match(cardHtml, /Not assessed yet/);
+
+    const errHtml = renderToStaticMarkup(
+      React.createElement(ReferenceStateBlock, { variant: 'error', message: 'Backend unreachable', detail: 'HTTP 502' }),
+    );
+    assert.match(errHtml, /ref-state--error/);
+    assert.match(errHtml, /Backend unreachable/);
+    assert.match(errHtml, /HTTP 502/);
+  });
+
+  test('Test 24: IntakeCard helpers format file sizes and reference selected-file string cleanly', async () => {
+    const React = (await import('react')).default;
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { IntakeCard, formatFileSize, formatSelectedFileLine } = await import('../components/IntakeCard.tsx');
+
+    assert.equal(formatFileSize(512), '512 B');
+    assert.equal(formatFileSize(2048), '2.0 KB');
+    assert.equal(formatFileSize(5 * 1024 * 1024), '5.00 MB');
+    assert.equal(formatFileSize(-1), '0 B');
+    assert.equal(formatSelectedFileLine('scan.zip', 2048), '→ scan.zip (2.0 KB)');
+
+    const html = renderToStaticMarkup(
+      React.createElement(IntakeCard, { onStudyLoaded: () => {} }),
+    );
+    assert.match(html, /01 · INTAKE/);
+    assert.match(html, /Submit Imaging/);
+    assert.match(html, /Drop CT study \(DICOM zip or MHD\+RAW\)/);
+    assert.match(html, /CHOOSE FILE/);
+    assert.match(html, /LOAD EXAMPLE SCAN/);
+  });
+
+  test('Test 25: CaseLogCard helpers normalize status badges and format case metadata safely', async () => {
+    const React = (await import('react')).default;
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { CaseLogCard, normalizeCaseBadge, formatCaseMeta } = await import('../components/CaseLogCard.tsx');
+
+    assert.deepEqual(normalizeCaseBadge({ study_id: 'S1', qc_status: 'PASS' }), { label: 'PASS', tone: 'green' });
+    assert.deepEqual(normalizeCaseBadge({ study_id: 'S2', qc_status: 'WARNING' }), { label: 'WARNING', tone: 'amber' });
+    assert.deepEqual(normalizeCaseBadge({ study_id: 'S3', qc_status: 'REJECT' }), { label: 'REJECT', tone: 'danger' });
+    assert.deepEqual(normalizeCaseBadge({ study_id: 'S4', is_demo: true }), { label: 'DEMO', tone: 'cyan' });
+    assert.deepEqual(normalizeCaseBadge({ study_id: 'S5' }), { label: 'LOGGED', tone: 'neutral' });
+
+    assert.equal(
+      formatCaseMeta({ study_id: 'S1', patient_id: 'PT-1', slice_count: 196, study_date: '2026-12-06' }),
+      'PT-1 · 196 slices · 2026-12-06',
+    );
+    assert.equal(formatCaseMeta({ study_id: 'S2' }), 'Metadata awaiting acquisition');
+
+    const loadingHtml = renderToStaticMarkup(
+      React.createElement(CaseLogCard, { activeStudyId: '', onSelectStudy: () => {} }),
+    );
+    assert.match(loadingHtml, /02 · CASE LOG/);
+    assert.match(loadingHtml, /Session History/);
+    assert.match(loadingHtml, /Loading session history/);
+  });
+});
+
+describe('Phase 9: UI Reference Phase 2 & 3 Viewer, Verdict, Morphometry & Telemetry', () => {
+  test('Test 26: MultimodalViewerCard formats titles and honest overlay states cleanly', async () => {
+    const React = (await import('react')).default;
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { MultimodalViewerCard, formatViewerTitle, describeOverlayStatus } = await import('../components/MultimodalViewerCard.tsx');
+
+    const cand = { nodule_id: 'CAND-01', center_zyx: [45, 210, 180], diameter_mm: 11.4, calibrated_probability: 0.742 };
+    assert.equal(formatViewerTitle('STUDY-1', [cand], cand, 0), 'Candidate 1 of 1 · p = 0.742');
+    assert.equal(formatViewerTitle('STUDY-1', [], null, -1), 'Study STUDY-1 · 0 candidates');
+    assert.equal(formatViewerTitle('', [], null, -1), 'No candidate selected');
+
+    assert.equal(
+      describeOverlayStatus('ATTENTION', { tab: 'ATTENTION', status: 'UNAVAILABLE', modelStatus: 'not trained', reason: 'Swin Transformer 3D is not trained', matrix: null }, false, true).tone,
+      'amber',
+    );
+    assert.match(
+      describeOverlayStatus('GRAD-CAM', { tab: 'GRAD-CAM', status: 'NO_ATTRIBUTION_SIGNAL', reason: 'Zero gradient', matrix: null }, false, true).text,
+      /NO_ATTRIBUTION_SIGNAL/,
+    );
+    assert.match(
+      describeOverlayStatus('SEGMENTATION', { tab: 'SEGMENTATION', status: 'GENERATED', modelStatus: 'Region-grown 3D mask (3D U-Net / nnU-Net not trained)', matrix: [[1]] }, false, true).text,
+      /Region-grown 3D mask/,
+    );
+
+    const html = renderToStaticMarkup(
+      React.createElement(MultimodalViewerCard, {
+        studyId: 'CASE-01',
+        backendReady: true,
+        backendStatusText: 'Connected',
+        activeEndpointDisplay: '/api/v2',
+        candidates: [cand],
+        selectedCandidate: cand,
+        selectedCandidateIndex: 0,
+        sliceCount: 120,
+        sliceThickness: 1.25,
+        pixelSpacing: [0.7, 0.7],
+        viewerPlane: 'AXIAL',
+        onChangePlane: () => {},
+        viewerTab: 'SEGMENTATION',
+        onChangeTab: () => {},
+        overlayOpacity: 65,
+        onChangeOpacity: () => {},
+        sliceIndex: 45,
+        onChangeSliceIndex: () => {},
+        onOpenFullViewer: () => {},
+      }),
+    );
+    assert.match(html, /03 · MULTIMODAL VIEWER/);
+    assert.match(html, /Candidate 1 of 1 · p = 0.742/);
+    assert.match(html, /SEGMENTATION/);
+    assert.match(html, /ATTENTION/);
+    assert.match(html, /GRAD-CAM/);
+    assert.match(html, /SALIENCY/);
+    assert.match(html, /OPACITY/);
+  });
+
+  test('Test 27: VerdictCard derives NODULE CANDIDATE / NOT ASSESSED, MC-dropout uncertainty, and 30-pass strip without benign/malignant claims', async () => {
+    const React = (await import('react')).default;
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { VerdictCard, deriveVerdictSummary } = await import('../components/VerdictCard.tsx');
+
+    const empty = deriveVerdictSummary(null, true);
+    assert.equal(empty.verdictLabel, 'NOT ASSESSED');
+    assert.equal(empty.uncertaintyChip, 'UNCERTAINTY N/A');
+
+    const fastTriage = deriveVerdictSummary({ nodule_id: 'C1', center_zyx: [1, 2, 3], diameter_mm: 8, calibrated_probability: 0.61 }, true);
+    assert.equal(fastTriage.verdictLabel, 'NODULE CANDIDATE');
+    assert.equal(fastTriage.uncertaintyChip, 'UNCERTAINTY N/A');
+    assert.equal(fastTriage.mcProbabilities, null);
+
+    const mc30 = Array.from({ length: 30 }, (_, i) => (i % 2 === 0 ? 0.62 : 0.66));
+    const fullMode = deriveVerdictSummary(
+      { nodule_id: 'C1', center_zyx: [1, 2, 3], diameter_mm: 8, calibrated_probability: 0.64, mc_probabilities: mc30, mc_std: 0.02 },
+      true,
+    );
+    assert.equal(fullMode.verdictLabel, 'NODULE CANDIDATE');
+    assert.equal(fullMode.uncertaintyChip, 'LOW');
+    assert.equal(fullMode.mcProbabilities?.length, 30);
+
+    const fastHtml = renderToStaticMarkup(
+      React.createElement(VerdictCard, {
+        studyId: 'S1',
+        candidate: { nodule_id: 'C1', center_zyx: [1, 2, 3], diameter_mm: 8, calibrated_probability: 0.61 },
+        backendReady: true,
+        fullModeRunning: false,
+        onRunFullMode: () => {},
+      }),
+    );
+    assert.match(fastHtml, /NODULE CANDIDATE/);
+    assert.match(fastHtml, /Not computed \(full mode only\)/);
+    assert.doesNotMatch(fastHtml, /malignant|benign/i);
+
+    const fullHtml = renderToStaticMarkup(
+      React.createElement(VerdictCard, {
+        studyId: 'S1',
+        candidate: { nodule_id: 'C1', center_zyx: [1, 2, 3], diameter_mm: 8, calibrated_probability: 0.64, mc_probabilities: mc30, mc_std: 0.02 },
+        backendReady: true,
+        fullModeRunning: false,
+        onRunFullMode: () => {},
+      }),
+    );
+    assert.match(fullHtml, /30 passes/);
+    assert.match(fullHtml, /LOW/);
+  });
+
+  test('Test 28: MorphometryCard formats valid region-grown descriptors and falls back to N/A on invalid mask', async () => {
+    const React = (await import('react')).default;
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { MorphometryCard, formatMorphometryDescriptors } = await import('../components/MorphometryCard.tsx');
+
+    const valid = formatMorphometryDescriptors({
+      nodule_id: 'C1',
+      center_zyx: [50, 120, 140],
+      diameter_mm: 10.2,
+      morphometry: {
+        mask_valid: true,
+        volume_mm3: 555.4,
+        effective_diameter_mm: 10.2,
+        sphericity: 0.912,
+        irregularity: 0.088,
+        centroid_zyx: [50, 120, 140],
+        centroid_mm: [98.0, 84.0, 62.5],
+      },
+    });
+    assert.equal(valid.maskValid, true);
+    assert.equal(valid.rows.find((r) => r.label === 'COMPACTNESS')?.value, '0.912');
+    assert.equal(valid.rows.find((r) => r.label === 'IRREGULARITY')?.value, '0.088');
+
+    const invalid = formatMorphometryDescriptors({
+      nodule_id: 'C2',
+      center_zyx: [50, 120, 140],
+      diameter_mm: 10.2,
+      morphometry: { mask_valid: false, mask_status: 'EMPTY', sphericity: null, irregularity: null },
+    });
+    assert.equal(invalid.maskValid, false);
+    assert.equal(invalid.rows.find((r) => r.label === 'VOLUME')?.value, 'N/A');
+    assert.equal(invalid.rows.find((r) => r.label === 'COMPACTNESS')?.value, 'N/A');
+    assert.equal(invalid.rows.find((r) => r.label === 'IRREGULARITY')?.value, 'N/A');
+
+    const html = renderToStaticMarkup(React.createElement(MorphometryCard, { candidate: null }));
+    assert.match(html, /06 · MORPHOMETRY/);
+    assert.match(html, /1\.0 = perfect sphere/);
+    assert.match(html, /0 = smooth/);
+  });
+
+  test('Test 29: FindingsListCard renders candidate actions and honest 0-candidate state', async () => {
+    const React = (await import('react')).default;
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { FindingsListCard } = await import('../components/FindingsListCard.tsx');
+
+    const emptyStudyHtml = renderToStaticMarkup(
+      React.createElement(FindingsListCard, {
+        studyId: 'CASE-EMPTY',
+        loading: false,
+        backendReady: true,
+        candidates: [],
+        selectedCandidateId: '',
+        onSelectCandidate: () => {},
+        onReviewCandidate: () => {},
+        onOpenReport: () => {},
+      }),
+    );
+    assert.match(emptyStudyHtml, /No candidates detected/);
+  });
+
+  test('Test 30: API telemetry records X-Request-ID and X-Process-Time-Ms headers', async () => {
+    const { recordApiTelemetry, getLastApiTelemetry } = await import('../services/api.ts');
+    const fakeRes = new Response('{}', {
+      status: 200,
+      headers: {
+        'X-Request-ID': 'req-abc-123',
+        'X-Process-Time-Ms': '42.6',
+      },
+    });
+    recordApiTelemetry(fakeRes, 15);
+    const snap = getLastApiTelemetry();
+    assert.equal(snap.requestId, 'req-abc-123');
+    assert.equal(snap.latencyMs, 43);
+  });
+});

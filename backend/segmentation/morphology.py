@@ -293,6 +293,124 @@ import numpy as np
 from collections import deque
 
 
+def _compute_crofton_surface_area_mm2(
+    mask: np.ndarray,
+    spacing_zyx_mm: Tuple[float, float, float],
+) -> float:
+    """
+    Compute spacing-aware 3D surface area (mm^2) using the 13-direction
+    Cauchy-Crofton discretization (Ohser & Muecklich weights) on a padded binary mask.
+    """
+    sz, sy, sx = (float(spacing_zyx_mm[0]), float(spacing_zyx_mm[1]), float(spacing_zyx_mm[2]))
+    voxel_vol = sz * sy * sx
+    padded = np.pad(mask.astype(np.uint8), 1, mode="constant", constant_values=0)
+
+    # 13 half-sphere lattice directions (3 axial, 6 face-diagonal, 4 space-diagonal)
+    w_ax = 0.04577789120476
+    w_fd = 0.03698062787608
+    w_sd = 0.03519563978232
+    directions = (
+        ((1, 0, 0), w_ax), ((0, 1, 0), w_ax), ((0, 0, 1), w_ax),
+        ((1, 1, 0), w_fd), ((1, -1, 0), w_fd), ((1, 0, 1), w_fd),
+        ((1, 0, -1), w_fd), ((0, 1, 1), w_fd), ((0, 1, -1), w_fd),
+        ((1, 1, 1), w_sd), ((1, 1, -1), w_sd), ((1, -1, 1), w_sd), ((1, -1, -1), w_sd),
+    )
+
+    total = 0.0
+    for (dz, dy, dx), weight in directions:
+        sz0 = slice(1 if dz == 1 else 0, -1 if dz == -1 else None)
+        sz1 = slice(0 if dz == 1 else (1 if dz == -1 else 0), -1 if dz == 1 else None)
+        sy0 = slice(1 if dy == 1 else 0, -1 if dy == -1 else None)
+        sy1 = slice(0 if dy == 1 else (1 if dy == -1 else 0), -1 if dy == 1 else None)
+        sx0 = slice(1 if dx == 1 else 0, -1 if dx == -1 else None)
+        sx1 = slice(0 if dx == 1 else (1 if dx == -1 else 0), -1 if dx == 1 else None)
+
+        transitions = int(np.sum(padded[sz0, sy0, sx0] != padded[sz1, sy1, sx1]))
+        step_len = float(np.sqrt((dz * sz) ** 2 + (dy * sy) ** 2 + (dx * sx) ** 2))
+        if step_len > 0:
+            total += weight * transitions * (voxel_vol / step_len)
+
+    return float(4.0 * total)
+
+
+def compute_mask_morphometry(
+    mask: Optional[np.ndarray],
+    spacing_zyx_mm: Tuple[float, float, float] = (1.0, 1.0, 1.0),
+    bbox_origin_zyx: Tuple[int, int, int] = (0, 0, 0),
+    is_oversized: bool = False,
+) -> Dict[str, Any]:
+    """
+    Compute 3D morphometric descriptors from a binary region-grown mask.
+    Returns None values with mask_valid=False when the mask is empty, too small (<4 voxels),
+    or oversized (leaked).
+    """
+    if mask is None or not isinstance(mask, np.ndarray) or mask.ndim != 3 or is_oversized:
+        return {
+            "mask_valid": False,
+            "mask_status": "OVERSIZED" if is_oversized else "INVALID",
+            "voxel_count": 0,
+            "volume_mm3": None,
+            "effective_diameter_mm": None,
+            "surface_area_mm2": None,
+            "sphericity": None,
+            "compactness": None,
+            "irregularity": None,
+            "surface_irregularity": None,
+            "centroid_zyx": None,
+        }
+
+    bool_mask = mask.astype(bool)
+    voxel_count = int(np.sum(bool_mask))
+    if voxel_count < 4:
+        return {
+            "mask_valid": False,
+            "mask_status": "EMPTY" if voxel_count == 0 else "INVALID",
+            "voxel_count": voxel_count,
+            "volume_mm3": None,
+            "effective_diameter_mm": None,
+            "surface_area_mm2": None,
+            "sphericity": None,
+            "compactness": None,
+            "irregularity": None,
+            "surface_irregularity": None,
+            "centroid_zyx": None,
+        }
+
+    sz, sy, sx = (float(spacing_zyx_mm[0]), float(spacing_zyx_mm[1]), float(spacing_zyx_mm[2]))
+    voxel_vol = sz * sy * sx
+    volume_mm3 = float(voxel_count * voxel_vol)
+    eq_diam_mm = float(2.0 * ((3.0 * volume_mm3) / (4.0 * np.pi)) ** (1.0 / 3.0))
+
+    surface_area_mm2 = _compute_crofton_surface_area_mm2(bool_mask, (sz, sy, sx))
+    if surface_area_mm2 <= 1e-8 or volume_mm3 <= 1e-8:
+        sphericity = None
+        irregularity = None
+    else:
+        raw_sphericity = (np.pi ** (1.0 / 3.0)) * ((6.0 * volume_mm3) ** (2.0 / 3.0)) / surface_area_mm2
+        sphericity = round(float(np.clip(raw_sphericity, 0.0, 1.0)), 4)
+        irregularity = round(float(np.clip(1.0 - sphericity, 0.0, 1.0)), 4)
+
+    coords = np.argwhere(bool_mask)
+    oz, oy, ox = bbox_origin_zyx
+    cz = round(float(coords[:, 0].mean() + oz), 2)
+    cy = round(float(coords[:, 1].mean() + oy), 2)
+    cx = round(float(coords[:, 2].mean() + ox), 2)
+
+    return {
+        "mask_valid": sphericity is not None,
+        "mask_status": "VALID" if sphericity is not None else "INVALID",
+        "voxel_count": voxel_count,
+        "volume_mm3": round(volume_mm3, 2),
+        "effective_diameter_mm": round(eq_diam_mm, 2),
+        "surface_area_mm2": round(surface_area_mm2, 2),
+        "sphericity": sphericity,
+        "compactness": sphericity,
+        "irregularity": irregularity,
+        "surface_irregularity": irregularity,
+        "centroid_zyx": [cz, cy, cx],
+    }
+
+
 def physical_to_voxel(
     coord_xyz_mm: Tuple[float, float, float],
     origin_xyz_mm: Tuple[float, float, float],
@@ -453,13 +571,30 @@ def region_grow_3d(
         eq_diameter_mm = float(2.0 * ((3.0 * tot_volume_mm3) / (4.0 * np.pi)) ** (1.0 / 3.0))
         is_empty = False
 
+    is_oversized_flag = bool(oversized or (eq_diameter_mm > max_diameter_mm))
+    morph = compute_mask_morphometry(
+        None if (is_empty or is_oversized_flag) else segmented,
+        spacing_zyx_mm=spacing_zyx_mm,
+        bbox_origin_zyx=(z_min, y_min, x_min),
+        is_oversized=is_oversized_flag,
+    )
+
     out = {
         "voxel_count": voxel_count,
         "volume_mm3": round(tot_volume_mm3, 2),
         "equivalent_diameter_mm": round(eq_diameter_mm, 2),
         "is_empty": is_empty,
-        "is_oversized": oversized or (eq_diameter_mm > max_diameter_mm),
+        "is_oversized": is_oversized_flag,
         "seed_hu": seed_val,
+        "bbox_origin_zyx": (z_min, y_min, x_min),
+        "mask_valid": morph["mask_valid"],
+        "mask_status": morph["mask_status"],
+        "surface_area_mm2": morph["surface_area_mm2"],
+        "sphericity": morph["sphericity"],
+        "compactness": morph["compactness"],
+        "irregularity": morph["irregularity"],
+        "surface_irregularity": morph["surface_irregularity"],
+        "centroid_zyx": morph["centroid_zyx"],
     }
     if return_mask:
         out["mask"] = segmented
@@ -470,6 +605,7 @@ def adaptive_region_grow_3d(
     volume_hu: np.ndarray,
     seed_zyx: Tuple[int, int, int],
     spacing_zyx_mm: Tuple[float, float, float] = (1.0, 1.0, 1.0),
+    return_mask: bool = False,
 ) -> Dict[str, Any]:
     """
     Adaptive 3D region growing: checks a 3x3x3 neighborhood when the center seed
@@ -488,6 +624,14 @@ def adaptive_region_grow_3d(
             "equivalent_diameter_mm": 0.0,
             "is_empty": True,
             "is_oversized": False,
+            "mask_valid": False,
+            "mask_status": "EMPTY",
+            "sphericity": None,
+            "compactness": None,
+            "irregularity": None,
+            "surface_irregularity": None,
+            "surface_area_mm2": None,
+            "centroid_zyx": None,
         }
 
     seed_val = float(volume_hu[vz, vy, vx])
@@ -515,14 +659,16 @@ def adaptive_region_grow_3d(
         return_mask=True,
     )
     if res["is_empty"] or "mask" not in res:
-        res.pop("mask", None)
+        if not return_mask:
+            res.pop("mask", None)
         return res
 
     struct = ndi.generate_binary_structure(3, 1)
     opened = ndi.binary_opening(res["mask"], structure=struct)
     lbl, n = ndi.label(opened)
     if n == 0:
-        res.pop("mask", None)
+        if not return_mask:
+            res.pop("mask", None)
         return res
 
     best_comp = 1
@@ -545,15 +691,43 @@ def adaptive_region_grow_3d(
             "equivalent_diameter_mm": 0.0,
             "is_empty": True,
             "is_oversized": False,
+            "mask_valid": False,
+            "mask_status": "EMPTY",
+            "sphericity": None,
+            "compactness": None,
+            "irregularity": None,
+            "surface_irregularity": None,
+            "surface_area_mm2": None,
+            "centroid_zyx": None,
         }
     vol_mm3 = float(vox * (sz * sy * sx))
     diam_mm = float(2.0 * ((3.0 * vol_mm3) / (4.0 * np.pi)) ** (1.0 / 3.0))
-    return {
+    is_oversized_flag = bool(res.get("is_oversized") or (diam_mm > 30.0))
+    bbox_origin = res.get("bbox_origin_zyx", (0, 0, 0))
+    morph = compute_mask_morphometry(
+        None if is_oversized_flag else kept,
+        spacing_zyx_mm=spacing_zyx_mm,
+        bbox_origin_zyx=bbox_origin,
+        is_oversized=is_oversized_flag,
+    )
+    out = {
         "voxel_count": vox,
         "volume_mm3": round(vol_mm3, 2),
         "equivalent_diameter_mm": round(diam_mm, 2),
         "is_empty": False,
-        "is_oversized": bool(diam_mm > 30.0),
+        "is_oversized": is_oversized_flag,
         "seed_hu": seed_val,
+        "bbox_origin_zyx": bbox_origin,
+        "mask_valid": morph["mask_valid"],
+        "mask_status": morph["mask_status"],
+        "surface_area_mm2": morph["surface_area_mm2"],
+        "sphericity": morph["sphericity"],
+        "compactness": morph["compactness"],
+        "irregularity": morph["irregularity"],
+        "surface_irregularity": morph["surface_irregularity"],
+        "centroid_zyx": morph["centroid_zyx"],
     }
+    if return_mask:
+        out["mask"] = kept
+    return out
 

@@ -121,6 +121,28 @@ def compute_on_demand_xai(
 
     t0 = time.perf_counter()
 
+    # 0. Honest check for untrained Swin Transformer 3D Attention Rollout
+    if method.lower() in ("attention_rollout3d", "attention"):
+        swin_ckpt = Path("checkpoints_3d/swin3d_best.pt")
+        if not swin_ckpt.is_file():
+            result = {
+                "nodule_id": nodule_id,
+                "study_id": study_id,
+                "method": method,
+                "plane": plane,
+                "generation_status": "UNAVAILABLE",
+                "model_status": "not trained",
+                "status_reason": "Swin Transformer 3D is not trained (no swin3d_best.pt checkpoint). Attention rollout is unavailable.",
+                "expected_checkpoint": "swin3d_best.pt",
+                "actual_checkpoint": None,
+                "is_placeholder": False,
+                "heatmap_matrix": None,
+                "checkpoint": None,
+                "attribution_label": ATTRIBUTION_DISCLAIMER,
+                "disclaimer": "Swin Transformer 3D is not trained; attention rollout is unavailable.",
+            }
+            return result
+
     # 1. Fetch volume
     try:
         vol_obj = volume_manager.get_volume(study_id)
@@ -230,12 +252,17 @@ def compute_on_demand_xai(
         explanation_note = f"Candidate predicted as non-nodule ({p_non_nodule:.1%}). Map displays positive visual evidence toward the 'nodule' class (nodule probability: {cand_prob:.1%})."
 
     # 5. Compute attribution
-    if method.lower() in ("gradcampp3d", "gradcam++"):
+    if method.lower() in ("integrated_gradients", "saliency"):
+        from backend.explainability.integrated_gradients import IntegratedGradients3D
+        ig = IntegratedGradients3D(model, steps=16)
+        ig_res = ig.attribute(tensor, target_class=target_class)
+        heatmap_3d = ig_res["attributions_3d"]
+    elif method.lower() in ("gradcampp3d", "gradcam++"):
         cam = GradCAMPP3D(model, target_layer=target_layer)
+        heatmap_3d = cam.generate(tensor, target_class=target_class)
     else:
         cam = GradCAM3D(model, target_layer=target_layer)
-
-    heatmap_3d = cam.generate(tensor, target_class=target_class)
+        heatmap_3d = cam.generate(tensor, target_class=target_class)
 
     # 6. Map from 3D to 2D view plane
     if plane.lower() == "axial":
@@ -248,9 +275,23 @@ def compute_on_demand_xai(
         else:
             heatmap_2d = GradCAM3D.project_axial(heatmap_3d)
     elif plane.lower() == "coronal":
-        heatmap_2d = GradCAM3D.project_coronal(heatmap_3d)
+        if slice_index is not None:
+            dy_rel = int(slice_index) - cy + 16
+            if 0 <= dy_rel < 32 and heatmap_3d[:, dy_rel, :].max() > 0:
+                heatmap_2d = heatmap_3d[:, dy_rel, :]
+            else:
+                heatmap_2d = GradCAM3D.project_coronal(heatmap_3d)
+        else:
+            heatmap_2d = GradCAM3D.project_coronal(heatmap_3d)
     elif plane.lower() == "sagittal":
-        heatmap_2d = GradCAM3D.project_sagittal(heatmap_3d)
+        if slice_index is not None:
+            dx_rel = int(slice_index) - cx + 16
+            if 0 <= dx_rel < 32 and heatmap_3d[:, :, dx_rel].max() > 0:
+                heatmap_2d = heatmap_3d[:, :, dx_rel]
+            else:
+                heatmap_2d = GradCAM3D.project_sagittal(heatmap_3d)
+        else:
+            heatmap_2d = GradCAM3D.project_sagittal(heatmap_3d)
     else:
         heatmap_2d = GradCAM3D.project_axial(heatmap_3d)
 

@@ -84,6 +84,7 @@ _cors_kwargs: Dict[str, Any] = {
     "allow_credentials": True,
     "allow_methods": ["*"],
     "allow_headers": ["*"],
+    "expose_headers": ["X-Request-ID", "X-Process-Time-Ms"],
 }
 if _cors_origins:
     _cors_kwargs["allow_origins"] = _cors_origins
@@ -1701,20 +1702,36 @@ def list_nodules(study_id: str):
     default_tier = "SYNTHETIC_DEMO" if is_synth else "CLINICAL_INTAKE"
     tier = study.get("data_tier", default_tier)
     for n in study.get("nodules", []):
+        cz, cy, cx = (n.get("center_zyx") or [0, 0, 0])[:3]
+        st_mm = float(study.get("slice_thickness", 1.25))
+        px_sp = study.get("pixel_spacing", [0.703, 0.703])
+        centroid_mm = n.get("centroid_mm") or [
+            round(float(cx) * float(px_sp[1] if len(px_sp) > 1 else px_sp[0]), 2),
+            round(float(cy) * float(px_sp[0]), 2),
+            round(float(cz) * st_mm, 2),
+        ]
         safe_nodules.append({
             "nodule_id": n["nodule_id"],
             "study_id": study_id,
             "series_id": study.get("series_id", f"SERIES-{study_id}"),
             "center_zyx": n["center_zyx"],
+            "centroid_mm": centroid_mm,
             "diameter_mm": n["diameter_mm"],
             "volume_mm3": n["volume_mm3"],
             "lobe": n["lobe"],
             "preliminary_risk": n["preliminary_risk"],
-            "morphometry": n["morphometry"],
+            "morphometry": n.get("morphometry", {}),
             "raw_probability": n.get("raw_probability"),
             "calibrated_probability": n.get("calibrated_probability"),
             "confidence_score": n.get("confidence_score"),
             "uncertainty_tier": n.get("uncertainty_tier", "Low"),
+            "uncertainty_score": n.get("uncertainty_score"),
+            "mc_probabilities": n.get("mc_probabilities"),
+            "mc_std": n.get("mc_std"),
+            "mc_mean_prob": n.get("mc_mean_prob"),
+            "mc_dropout_passes": n.get("mc_dropout_passes", 0),
+            "pipeline_mode": n.get("pipeline_mode", "fast_triage"),
+            "detector_backend": n.get("detector_backend") or n.get("source"),
             "review_status": n.get("review_status", "pending"),
             "is_synthetic": n.get("is_synthetic", is_synth),
             "data_tier": n.get("data_tier", tier)
@@ -1731,15 +1748,204 @@ def list_nodules(study_id: str):
         "nodules": safe_nodules
     }
 
+def _compute_nodule_region_grow(
+    target_nodule: Dict[str, Any],
+    target_study: Dict[str, Any],
+    plane: str = "axial",
+    slice_index: Optional[int] = None,
+    include_mask_slice: bool = False,
+) -> Dict[str, Any]:
+    """Run 3D adaptive region growing on the study volume (or 32^3 demo ROI) and extract morphometry + optional 2D mask slice."""
+    from backend.segmentation.morphology import adaptive_region_grow_3d
+    from PIL import Image
+
+    study_id_val = target_study["study_id"]
+    center = target_nodule.get("center_zyx") or [0, 0, 0]
+    cz, cy, cx = int(round(center[0])), int(round(center[1])), int(round(center[2]))
+    st_mm = float(target_study.get("slice_thickness", 1.25))
+    px_sp = target_study.get("pixel_spacing", [0.703, 0.703])
+    spacing_zyx = (st_mm, float(px_sp[0]), float(px_sp[1] if len(px_sp) > 1 else px_sp[0]))
+
+    vol_arr: Optional[np.ndarray] = None
+    seed_zyx = (cz, cy, cx)
+    coord_offset = (0, 0, 0)
+
+    # Prefer full study volume if registered or loadable
+    if volume_manager.has_volume(study_id_val) or target_study.get("mhd_file") or target_study.get("dicom_dir"):
+        try:
+            vol_obj = volume_manager.get_volume(study_id_val, target_study)
+            vol_arr = vol_obj.volume_hu
+            spacing_zyx = tuple(vol_obj.spacing_mm)  # type: ignore[assignment]
+            seed_zyx = (cz, cy, cx)
+            coord_offset = (0, 0, 0)
+        except Exception:
+            vol_arr = None
+
+    # Fallback for demo studies carrying 32^3 ROI volume_data
+    if vol_arr is None and "volume_data" in target_nodule:
+        roi_arr = np.asarray(target_nodule["volume_data"], dtype=np.float32)
+        if roi_arr.ndim == 3:
+            vol_arr = roi_arr
+            rz, ry, rx = roi_arr.shape[0] // 2, roi_arr.shape[1] // 2, roi_arr.shape[2] // 2
+            seed_zyx = (rz, ry, rx)
+            coord_offset = (cz - rz, cy - ry, cx - rx)
+
+    if vol_arr is None:
+        return {
+            "mask_valid": False,
+            "mask_status": "UNAVAILABLE",
+            "reason": "Volumetric CT array unavailable for region growing.",
+            "morphometry": {
+                **(target_nodule.get("morphometry", {})),
+                "mask_valid": False,
+                "mask_status": "UNAVAILABLE",
+            },
+            "mask_matrix": None,
+            "crop_bbox_zyx": None,
+        }
+
+    rg = adaptive_region_grow_3d(vol_arr, seed_zyx, spacing_zyx_mm=spacing_zyx, return_mask=include_mask_slice)
+    rg_mask = rg.pop("mask", None)
+    mask_valid = bool(rg.get("mask_valid", False))
+    bbox_origin = rg.get("bbox_origin_zyx", (0, 0, 0))
+    oz, oy, ox = (
+        int(bbox_origin[0]) + coord_offset[0],
+        int(bbox_origin[1]) + coord_offset[1],
+        int(bbox_origin[2]) + coord_offset[2],
+    )
+
+    raw_cent = rg.get("centroid_zyx")
+    if raw_cent is not None and mask_valid:
+        abs_cent_zyx = [
+            round(float(raw_cent[0]) + coord_offset[0], 2),
+            round(float(raw_cent[1]) + coord_offset[1], 2),
+            round(float(raw_cent[2]) + coord_offset[2], 2),
+        ]
+    else:
+        abs_cent_zyx = [float(cz), float(cy), float(cx)]
+
+    existing_morph = target_nodule.get("morphometry", {})
+    morph_payload = {
+        "nodule_id": target_nodule["nodule_id"],
+        "mask_valid": mask_valid,
+        "mask_status": rg.get("mask_status", "INVALID"),
+        "volume_mm3": rg.get("volume_mm3") if mask_valid else None,
+        "effective_diameter_mm": rg.get("equivalent_diameter_mm") if mask_valid else None,
+        "sphericity": rg.get("sphericity") if mask_valid else None,
+        "compactness": rg.get("compactness") if mask_valid else None,
+        "irregularity": rg.get("irregularity") if mask_valid else None,
+        "surface_irregularity": rg.get("surface_irregularity") if mask_valid else None,
+        "surface_area_mm2": rg.get("surface_area_mm2") if mask_valid else None,
+        "centroid_zyx": abs_cent_zyx,
+        "centroid_mm": [
+            round(abs_cent_zyx[2] * spacing_zyx[2], 2),
+            round(abs_cent_zyx[1] * spacing_zyx[1], 2),
+            round(abs_cent_zyx[0] * spacing_zyx[0], 2),
+        ],
+        "mean_hu": existing_morph.get("mean_hu"),
+        "std_hu": existing_morph.get("std_hu"),
+        "min_hu": existing_morph.get("min_hu"),
+        "max_hu": existing_morph.get("max_hu"),
+    }
+
+    mask_matrix = None
+    crop_bbox_zyx = None
+    if include_mask_slice and rg_mask is not None and mask_valid:
+        md, mh, mw = rg_mask.shape
+        crop_bbox_zyx = [[oz, oz + md], [oy, oy + mh], [ox, ox + mw]]
+        p_norm = (plane or "axial").lower()
+        if p_norm == "axial":
+            rel_z = (int(slice_index) if slice_index is not None else cz) - oz
+            sl = rg_mask[rel_z, :, :] if 0 <= rel_z < md else np.max(rg_mask, axis=0)
+        elif p_norm == "coronal":
+            rel_y = (int(slice_index) if slice_index is not None else cy) - oy
+            sl = rg_mask[:, rel_y, :] if 0 <= rel_y < mh else np.max(rg_mask, axis=1)
+        elif p_norm == "sagittal":
+            rel_x = (int(slice_index) if slice_index is not None else cx) - ox
+            sl = rg_mask[:, :, rel_x] if 0 <= rel_x < mw else np.max(rg_mask, axis=2)
+        else:
+            sl = np.max(rg_mask, axis=0)
+
+        if float(np.max(sl)) > 0:
+            im = Image.fromarray((sl.astype(np.uint8) * 255), mode="L").resize((64, 64), Image.Resampling.NEAREST)
+            mask_matrix = (np.asarray(im, dtype=np.float32) / 255.0).tolist()
+
+    return {
+        "mask_valid": mask_valid,
+        "mask_status": rg.get("mask_status", "INVALID"),
+        "morphometry": morph_payload,
+        "mask_matrix": mask_matrix,
+        "crop_bbox_zyx": crop_bbox_zyx,
+        "centroid_zyx": abs_cent_zyx,
+    }
+
+
 @app.get("/api/v2/morphometry/{nodule_id}")
 def get_morphometry(nodule_id: str, study_id: Optional[str] = None):
     target_nodule, target_study = _find_nodule(nodule_id, study_id)
     if not target_nodule or not target_study:
         raise HTTPException(status_code=404, detail=f"Nodule {nodule_id} not found in study {study_id or 'any'}")
+    morph = dict(target_nodule.get("morphometry", {}))
+    if "mask_valid" not in morph or morph.get("irregularity") is None:
+        rg_res = _compute_nodule_region_grow(target_nodule, target_study, include_mask_slice=False)
+        if rg_res["mask_valid"] or rg_res["mask_status"] in ("EMPTY", "OVERSIZED", "INVALID"):
+            morph = rg_res["morphometry"]
     return {
-        **target_nodule.get("morphometry", {}),
+        **morph,
         "is_synthetic": bool(target_study.get("is_synthetic", False)),
         "data_tier": target_study.get("data_tier", "SYNTHETIC_DEMO" if target_study.get("is_synthetic") else "CLINICAL_INTAKE"),
+    }
+
+
+@app.get("/api/v2/segmentation/{nodule_id}")
+def get_nodule_segmentation(
+    nodule_id: str,
+    study_id: Optional[str] = None,
+    plane: str = "axial",
+    slice_index: Optional[int] = None,
+):
+    """Returns 2D slice of the 3D region-grown mask and honest model status (3D U-Net / nnU-Net not trained)."""
+    target_nodule, target_study = _find_nodule(nodule_id, study_id)
+    if not target_nodule or not target_study:
+        raise HTTPException(status_code=404, detail=f"Nodule {nodule_id} not found in study {study_id or 'any'}")
+
+    rg_res = _compute_nodule_region_grow(
+        target_nodule,
+        target_study,
+        plane=plane,
+        slice_index=slice_index,
+        include_mask_slice=True,
+    )
+    if not rg_res["mask_valid"] or rg_res["mask_matrix"] is None:
+        return {
+            "nodule_id": target_nodule["nodule_id"],
+            "study_id": target_study["study_id"],
+            "method": "region_growing_3d",
+            "plane": plane,
+            "slice_index": slice_index,
+            "generation_status": "UNAVAILABLE",
+            "model_status": "3D U-Net / nnU-Net not trained; region-grown mask invalid or empty",
+            "status_reason": rg_res.get("reason") or f"Region-grown 3D mask status: {rg_res['mask_status']}",
+            "mask_matrix": None,
+            "crop_bbox_zyx": rg_res.get("crop_bbox_zyx"),
+            "morphometry": rg_res["morphometry"],
+            "is_placeholder": False,
+        }
+
+    return {
+        "nodule_id": target_nodule["nodule_id"],
+        "study_id": target_study["study_id"],
+        "method": "region_growing_3d",
+        "plane": plane,
+        "slice_index": slice_index,
+        "generation_status": "GENERATED",
+        "model_status": "Region-grown 3D mask (3D U-Net / nnU-Net not trained)",
+        "mask_matrix": rg_res["mask_matrix"],
+        "crop_bbox_zyx": rg_res["crop_bbox_zyx"],
+        "centroid_zyx": rg_res["centroid_zyx"],
+        "morphometry": rg_res["morphometry"],
+        "is_placeholder": False,
+        "disclaimer": "Algorithmic 3D region-grown segmentation mask; 3D U-Net / nnU-Net models are not trained.",
     }
 
 @app.post("/api/v2/classify/{nodule_id}")
@@ -1909,15 +2115,30 @@ def locate_nodule(nodule_id: str, study_id: Optional[str] = None):
 
 @app.get("/api/v2/xai/{nodule_id}/{method}")
 @app.get("/xai/{nodule_id}/{method}")
-def get_xai_visualization(nodule_id: str, method: str, study_id: Optional[str] = None, plane: str = "axial"):
+def get_xai_visualization(
+    nodule_id: str,
+    method: str,
+    study_id: Optional[str] = None,
+    plane: str = "axial",
+    slice_index: Optional[int] = None,
+):
     """
     Returns 2D attribution heatmaps computed on demand for the exact nodule crop:
       - 'gradcam3d'           — 3D Grad-CAM
       - 'gradcampp3d'         — Grad-CAM++ 3D
-      - 'integrated_gradients'— Integrated Gradients 3D
-      - 'attention_rollout3d' — Swin-window-aware Attention Rollout
+      - 'integrated_gradients' / 'saliency' — Integrated Gradients 3D
+      - 'attention_rollout3d' / 'attention' — Swin-window-aware Attention Rollout (honest 'not trained' if weights missing)
     """
-    valid_methods = ["gradcam3d", "gradcam", "gradcampp3d", "gradcam++", "integrated_gradients", "attention_rollout3d"]
+    valid_methods = [
+        "gradcam3d",
+        "gradcam",
+        "gradcampp3d",
+        "gradcam++",
+        "integrated_gradients",
+        "saliency",
+        "attention_rollout3d",
+        "attention",
+    ]
     if method not in valid_methods:
         raise HTTPException(status_code=400, detail=f"Invalid method. Choose from {valid_methods}")
 
@@ -1934,6 +2155,7 @@ def get_xai_visualization(nodule_id: str, method: str, study_id: Optional[str] =
             center_zyx=center_zyx,
             method=method,
             plane=plane or "axial",
+            slice_index=slice_index,
         )
     except Exception as exc:
         logger.warning(f"On-demand XAI computation: {exc}")
@@ -1941,7 +2163,7 @@ def get_xai_visualization(nodule_id: str, method: str, study_id: Optional[str] =
             "nodule_id": target_nodule["nodule_id"],
             "study_id": target_study["study_id"],
             "method": method,
-            "generation_status": "NOT_AVAILABLE",
+            "generation_status": "UNAVAILABLE",
             "heatmap_matrix": None,
             "is_placeholder": False,
             "disclaimer": "Attribution is unavailable. No heatmap is provided; attribution must not be used as evidence of correctness.",
@@ -2101,15 +2323,49 @@ def get_uncertainty_report(nodule_id: str, study_id: Optional[str] = None):
     target_nodule, target_study = _find_nodule(nodule_id, study_id)
     if not target_nodule or not target_study:
         raise HTTPException(status_code=404, detail=f"Nodule {nodule_id} not found in study {study_id or 'any'}")
+
+    mc_probs = target_nodule.get("mc_probabilities")
+    if isinstance(mc_probs, list) and len(mc_probs) > 0:
+        return {
+            "nodule_id": target_nodule["nodule_id"],
+            "study_id": target_study["study_id"],
+            "status": "computed",
+            "mode": target_nodule.get("pipeline_mode", "full"),
+            "n_passes": target_nodule.get("mc_dropout_passes", len(mc_probs)),
+            "mc_probabilities": mc_probs,
+            "mean_probability": target_nodule.get("mc_mean_prob"),
+            "standard_deviation": target_nodule.get("mc_std"),
+            "variance": target_nodule.get("predictive_variance"),
+            "entropy": target_nodule.get("predictive_entropy"),
+            "confidence_band": target_nodule.get("uncertainty_tier", "Low"),
+        }
+
     return {
         "nodule_id": target_nodule["nodule_id"],
         "study_id": target_study["study_id"],
         "status": "not_available",
+        "mode": target_nodule.get("pipeline_mode", "fast_triage"),
+        "n_passes": 0,
+        "mc_probabilities": None,
         "mean_probability": None,
         "standard_deviation": None,
         "entropy": None,
         "confidence_band": None,
-        "reason": "No verified model inference result is available.",
+        "reason": "Not computed (full mode only)",
+    }
+
+
+@app.post("/api/v2/demo/seed")
+def seed_demo_cases_explicit():
+    """Explicitly seeds synthetic demo cases on user request (never called on module startup)."""
+    _seed_demo_case()
+    demo_ids = ["CASE-DEMO-LIDC-0087", "CASE-DEMO-LIDC-0124", "CASE-NLST-4402"]
+    return {
+        "status": "SEEDED",
+        "study_ids": [sid for sid in demo_ids if sid in STUDY_STORE],
+        "is_synthetic": True,
+        "data_tier": "SYNTHETIC_DEMO",
+        "message": "Seeded synthetic demo studies for workstation evaluation.",
     }
 
 @app.post("/api/v2/robustness/{nodule_id}")
@@ -2859,33 +3115,59 @@ async def detect_nodules_v2(
                 "preliminary_label": "PRELIMINARY — requires clinician review",
             })
 
+            from backend.segmentation.morphology import adaptive_region_grow_3d
+            rg = adaptive_region_grow_3d(
+                vol_hu,
+                (iz, iy, ix),
+                spacing_zyx_mm=spacing_zyx,
+                return_mask=False,
+            )
+            mask_valid = bool(rg.get("mask_valid", False))
+            rg_cent = rg.get("centroid_zyx") if mask_valid else [float(iz), float(iy), float(ix)]
+            z1, z2 = max(0, iz - 16), min(max_z, iz + 16)
+            y1, y2 = max(0, iy - 16), min(dim_xy, iy + 16)
+            x1, x2 = max(0, ix - 16), min(vol_hu.shape[2], ix + 16)
+            crop_roi = vol_hu[z1:z2, y1:y2, x1:x2]
+            hu_vals = crop_roi[crop_roi > -600.0] if crop_roi.size else np.array([0.0])
+            if len(hu_vals) == 0:
+                hu_vals = crop_roi.flatten()
+
             stored_nodules.append({
                 "nodule_id": nodule_id,
-                "source": "heuristic_log_dog",
+                "source": detector_backend,
+                "detector_backend": detector_backend,
                 "center_zyx": [iz, iy, ix],
-                "diameter_mm": round(diam_mm, 2),
-                "volume_mm3": vol_mm3,
+                "diameter_mm": round(rg["equivalent_diameter_mm"] if mask_valid and rg.get("equivalent_diameter_mm") else diam_mm, 2),
+                "volume_mm3": rg["volume_mm3"] if mask_valid and rg.get("volume_mm3") else vol_mm3,
                 "lobe": lobe,
                 "preliminary_risk": "PRELIMINARY — requires clinician review",
                 "raw_probability": conf,
                 "calibrated_probability": conf,
                 "confidence_score": conf,
-                "uncertainty_tier": "Moderate" if 0.25 <= conf <= 0.65 else "Low",
+                "uncertainty_tier": "Not assessed",
+                "pipeline_mode": "fast_triage",
+                "mc_probabilities": None,
+                "mc_std": None,
+                "mc_dropout_passes": 0,
                 "review_status": "pending",
                 "is_synthetic": False,
                 "data_tier": "CLINICAL_INTAKE",
                 "morphometry": {
                     "nodule_id": nodule_id,
-                    "centroid_zyx": [float(iz), float(iy), float(ix)],
-                    "effective_diameter_mm": round(diam_mm, 2),
-                    "volume_mm3": vol_mm3,
-                    "mean_hu": 0.0,
-                    "std_hu": 0.0,
-                    "max_hu": 0.0,
-                    "min_hu": 0.0,
-                    "sphericity": 0.8,
-                    "spiculation_index": 0.2,
-                    "surface_to_volume_ratio": 0.4,
+                    "mask_valid": mask_valid,
+                    "mask_status": rg.get("mask_status", "INVALID"),
+                    "centroid_zyx": rg_cent,
+                    "effective_diameter_mm": rg.get("equivalent_diameter_mm") if mask_valid else None,
+                    "volume_mm3": rg.get("volume_mm3") if mask_valid else None,
+                    "mean_hu": round(float(np.mean(hu_vals)), 1) if hu_vals.size else None,
+                    "std_hu": round(float(np.std(hu_vals)), 1) if hu_vals.size else None,
+                    "max_hu": round(float(np.max(hu_vals)), 1) if hu_vals.size else None,
+                    "min_hu": round(float(np.min(hu_vals)), 1) if hu_vals.size else None,
+                    "sphericity": rg.get("sphericity") if mask_valid else None,
+                    "compactness": rg.get("compactness") if mask_valid else None,
+                    "irregularity": rg.get("irregularity") if mask_valid else None,
+                    "surface_irregularity": rg.get("surface_irregularity") if mask_valid else None,
+                    "surface_area_mm2": rg.get("surface_area_mm2") if mask_valid else None,
                 },
             })
 

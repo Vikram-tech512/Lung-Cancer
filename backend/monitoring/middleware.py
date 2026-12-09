@@ -76,6 +76,7 @@ class ObservabilityMiddleware(BaseHTTPMiddleware):
 
             clear_request_context()
 
-        # Propagate request-ID back to caller
+        # Propagate request-ID and latency back to caller
         response.headers["X-Request-ID"] = request_id
+        response.headers["X-Process-Time-Ms"] = f"{elapsed_ms:.1f}"
         return response

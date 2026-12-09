@@ -85,11 +85,60 @@ export function getApiHeaders(extra: Record<string, string> = {}): Record<string
   return headers;
 }
 
+export interface ApiTelemetrySnapshot {
+  latencyMs: number | null;
+  requestId: string | null;
+}
+
+let lastTelemetry: ApiTelemetrySnapshot = { latencyMs: null, requestId: null };
+const telemetryListeners = new Set<(snap: ApiTelemetrySnapshot) => void>();
+
+export function getLastApiTelemetry(): ApiTelemetrySnapshot {
+  return lastTelemetry;
+}
+
+export function subscribeApiTelemetry(listener: (snap: ApiTelemetrySnapshot) => void): () => void {
+  telemetryListeners.add(listener);
+  listener(lastTelemetry);
+  return () => {
+    telemetryListeners.delete(listener);
+  };
+}
+
+export function recordApiTelemetry(response: Response | null | undefined, clientElapsedMs: number): void {
+  const reqId = response?.headers?.get?.('X-Request-ID') || response?.headers?.get?.('x-request-id') || null;
+  const serverMsRaw = response?.headers?.get?.('X-Process-Time-Ms') || response?.headers?.get?.('x-process-time-ms');
+  const parsedServerMs = serverMsRaw ? Number(serverMsRaw) : NaN;
+  const latencyMs = Number.isFinite(parsedServerMs)
+    ? Math.round(parsedServerMs)
+    : Number.isFinite(clientElapsedMs)
+    ? Math.round(clientElapsedMs)
+    : null;
+
+  lastTelemetry = {
+    latencyMs,
+    requestId: reqId || lastTelemetry.requestId,
+  };
+  telemetryListeners.forEach((cb) => cb(lastTelemetry));
+}
+
+export async function trackedFetch(
+  url: string,
+  options: RequestInit = {},
+  fetchFn: typeof fetch = fetch,
+): Promise<Response> {
+  const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const res = await fetchFn(url, options);
+  const dt = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
+  recordApiTelemetry(res, dt);
+  return res;
+}
+
 export async function fetchProtectedSliceBlobUrl(
   url: string,
   fetchFn: typeof fetch = fetch,
 ): Promise<{ objectUrl: string | null; authRequired: boolean; status: number }> {
-  const res = await fetchFn(url, { headers: getApiHeaders() });
+  const res = await trackedFetch(url, { headers: getApiHeaders() }, fetchFn);
   if (res.status === 401) {
     return { objectUrl: null, authRequired: true, status: 401 };
   }
@@ -134,7 +183,7 @@ export async function checkBackendHealth(
     const base = getApiBase();
     const headers = getApiHeaders();
     const testUrl = base.endsWith('/api/v2') ? `${base}/health` : `${base}/api/v2/health`;
-    const r = await fetchFn(testUrl, { headers, signal });
+    const r = await trackedFetch(testUrl, { headers, signal }, fetchFn);
     if (r && r.status === 401) {
       return { ready: false, statusText: 'Auth Failed (401)' };
     }
@@ -156,7 +205,7 @@ export async function fetchCasesList<T = any>(
 ): Promise<{ cases: T[]; ok: boolean; statusText?: string }> {
   try {
     const base = getApiBase();
-    const r = await fetchFn(`${base}/cases`, { headers: getApiHeaders() });
+    const r = await trackedFetch(`${base}/cases`, { headers: getApiHeaders() }, fetchFn);
     if (r && r.status === 401) {
       return { cases: [], ok: false, statusText: 'Auth Failed (401)' };
     }
@@ -190,7 +239,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     ...(options.headers as Record<string, string> || {})
   });
 
-  const response = await fetch(`${base}${endpoint}`, {
+  const response = await trackedFetch(`${base}${endpoint}`, {
     ...options,
     headers
   });
@@ -212,7 +261,18 @@ export const api = {
 
   // Case Management
   listCases: () => request<{ cases: any[] }>('/cases'),
-  getNodules: (studyId: string) => request<{ study_id: string; series_id?: string; slice_count?: number; slice_thickness?: number; pixel_spacing?: number[]; nodules: any[] }>(`/nodules/${studyId}`),
+  getNodules: (studyId: string) =>
+    request<{
+      study_id: string;
+      patient_id?: string;
+      series_id?: string;
+      slice_count?: number;
+      slice_thickness?: number;
+      pixel_spacing?: number[];
+      is_synthetic?: boolean;
+      data_tier?: string;
+      nodules: any[];
+    }>(`/nodules/${studyId}`),
 
   // DICOM Intake & Quality Gate
   uploadDicom: (formData?: FormData) => {
@@ -281,5 +341,170 @@ export const api = {
     }).then(res => res.json());
   },
   getUncertaintyConfig: () => request<any>('/config/uncertainty'),
-  getModelMetrics: () => request<any>('/model/metrics')
+  getModelMetrics: () => request<any>('/model/metrics'),
+  getSegmentation: (noduleId: string, studyId?: string, plane: string = 'axial', sliceIndex?: number) =>
+    request<any>(
+      `/segmentation/${encodeURIComponent(noduleId)}?plane=${encodeURIComponent(plane)}${
+        studyId ? `&study_id=${encodeURIComponent(studyId)}` : ''
+      }${typeof sliceIndex === 'number' ? `&slice_index=${sliceIndex}` : ''}`
+    ),
+  getUncertainty: (noduleId: string, studyId?: string) =>
+    request<any>(`/uncertainty/${encodeURIComponent(noduleId)}${studyId ? `?study_id=${encodeURIComponent(studyId)}` : ''}`),
+  triggerJob: (studyId: string, mode: 'fast_triage' | 'full' = 'fast_triage') =>
+    request<any>('/jobs', {
+      method: 'POST',
+      body: JSON.stringify({ study_id: studyId, mode }),
+    }),
+  getJobStatus: (jobId: string) => request<any>(`/jobs/${encodeURIComponent(jobId)}`),
+  reviewFinding: (noduleId: string, studyId: string, action: 'accept' | 'reject', notes?: string) =>
+    request<any>(`/findings/${encodeURIComponent(noduleId)}/review`, {
+      method: 'POST',
+      body: JSON.stringify({
+        action,
+        study_id: studyId,
+        user_id: 'REVIEWER-SLOT-01',
+        notes: notes || `Marked ${action} in reference workstation`,
+      }),
+    }),
+  seedDemoCases: () => request<any>('/demo/seed', { method: 'POST' }),
 };
+
+export type ViewerOverlayTab = 'SEGMENTATION' | 'ATTENTION' | 'GRAD-CAM' | 'SALIENCY';
+
+export interface CandidateMorphometry {
+  nodule_id?: string;
+  mask_valid?: boolean;
+  mask_status?: string;
+  volume_mm3?: number | null;
+  effective_diameter_mm?: number | null;
+  sphericity?: number | null;
+  compactness?: number | null;
+  irregularity?: number | null;
+  surface_irregularity?: number | null;
+  surface_area_mm2?: number | null;
+  centroid_zyx?: number[] | null;
+  centroid_mm?: number[] | null;
+  mean_hu?: number | null;
+  std_hu?: number | null;
+  min_hu?: number | null;
+  max_hu?: number | null;
+}
+
+export interface StudyCandidate {
+  nodule_id: string;
+  study_id?: string;
+  center_zyx: number[];
+  centroid_mm?: number[];
+  diameter_mm: number;
+  volume_mm3?: number;
+  lobe?: string;
+  raw_probability?: number | null;
+  calibrated_probability?: number | null;
+  confidence_score?: number | null;
+  uncertainty_tier?: string;
+  uncertainty_score?: number | null;
+  mc_probabilities?: number[] | null;
+  mc_std?: number | null;
+  mc_mean_prob?: number | null;
+  mc_dropout_passes?: number;
+  pipeline_mode?: string;
+  detector_backend?: string;
+  review_status?: string;
+  is_synthetic?: boolean;
+  data_tier?: string;
+  morphometry?: CandidateMorphometry;
+}
+
+export interface OverlayLayerResult {
+  tab: ViewerOverlayTab;
+  status: 'GENERATED' | 'NO_ATTRIBUTION_SIGNAL' | 'UNAVAILABLE' | 'ERROR';
+  modelStatus?: string;
+  reason?: string;
+  checkpoint?: string | null;
+  matrix: number[][] | null;
+  cropBboxZyx?: number[][] | null;
+  morphometry?: CandidateMorphometry | null;
+}
+
+export async function fetchOverlayLayer(
+  noduleId: string,
+  tab: ViewerOverlayTab,
+  studyId: string,
+  plane: 'axial' | 'coronal' | 'sagittal',
+  sliceIndex?: number,
+  fetchFn: typeof fetch = fetch,
+): Promise<OverlayLayerResult> {
+  const base = getApiBase();
+  const qs = `study_id=${encodeURIComponent(studyId)}&plane=${encodeURIComponent(plane)}${
+    typeof sliceIndex === 'number' ? `&slice_index=${sliceIndex}` : ''
+  }`;
+  const endpoint =
+    tab === 'SEGMENTATION'
+      ? `${base}/segmentation/${encodeURIComponent(noduleId)}?${qs}`
+      : tab === 'ATTENTION'
+      ? `${base}/xai/${encodeURIComponent(noduleId)}/attention_rollout3d?${qs}`
+      : tab === 'SALIENCY'
+      ? `${base}/xai/${encodeURIComponent(noduleId)}/integrated_gradients?${qs}`
+      : `${base}/xai/${encodeURIComponent(noduleId)}/gradcam3d?${qs}`;
+
+  try {
+    const res = await trackedFetch(endpoint, { headers: getApiHeaders() }, fetchFn);
+    if (!res.ok) {
+      return {
+        tab,
+        status: 'UNAVAILABLE',
+        reason: `HTTP ${res.status} while loading ${tab.toLowerCase()} overlay`,
+        matrix: null,
+      };
+    }
+    const data = await parseJsonResponse<any>(res);
+    const genStatus = String(data.generation_status || '').toUpperCase();
+    const matrix: number[][] | null =
+      tab === 'SEGMENTATION'
+        ? Array.isArray(data.mask_matrix)
+          ? data.mask_matrix
+          : null
+        : Array.isArray(data.heatmap_matrix) && !data.is_placeholder
+        ? data.heatmap_matrix
+        : null;
+
+    if (genStatus === 'NO_ATTRIBUTION_SIGNAL') {
+      return {
+        tab,
+        status: 'NO_ATTRIBUTION_SIGNAL',
+        reason: data.status_reason || 'Zero or flat gradient attribution signal.',
+        checkpoint: data.checkpoint || null,
+        matrix: null,
+      };
+    }
+
+    if (genStatus !== 'GENERATED' || !matrix) {
+      return {
+        tab,
+        status: 'UNAVAILABLE',
+        modelStatus: data.model_status || undefined,
+        reason: data.status_reason || data.generation_status_detail || `${tab} overlay unavailable`,
+        checkpoint: data.checkpoint || null,
+        matrix: null,
+        morphometry: data.morphometry || null,
+      };
+    }
+
+    return {
+      tab,
+      status: 'GENERATED',
+      modelStatus: data.model_status || undefined,
+      checkpoint: data.checkpoint || data.actual_checkpoint || null,
+      matrix,
+      cropBboxZyx: Array.isArray(data.crop_bbox_zyx) ? data.crop_bbox_zyx : null,
+      morphometry: data.morphometry || null,
+    };
+  } catch (err: any) {
+    return {
+      tab,
+      status: 'ERROR',
+      reason: err?.message || `Failed to fetch ${tab} layer`,
+      matrix: null,
+    };
+  }
+}

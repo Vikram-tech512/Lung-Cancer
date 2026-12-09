@@ -418,17 +418,75 @@ class JobQueueManager:
             try:
                 res = infer_nodule_crop(crop_32, checkpoint_dir=Path("checkpoints_3d"))
                 raw_prob = float(res["nodule_prob"])
-            except Exception as e:
+            except Exception:
                 # If weights missing or exception, compute deterministic feature score from density/diameter
                 diam = cand["diameter_mm"]
                 raw_prob = float(np.clip((diam - 4.0) / 25.0 + 0.1, 0.05, 0.92))
 
+            # Compute region-grown 3D morphometry (sphericity, irregularity, volume, centroid)
+            try:
+                from backend.segmentation.morphology import adaptive_region_grow_3d
+                rg = adaptive_region_grow_3d(
+                    raw_vol,
+                    (int(round(cz)), int(round(cy)), int(round(cx))),
+                    spacing_zyx_mm=tuple(volume_obj.spacing_mm),
+                    return_mask=True,
+                )
+                rg_mask = rg.pop("mask", None)
+                mask_valid = bool(rg.get("mask_valid", False))
+                hu_vals = crop_32[crop_32 > -600.0]
+                if len(hu_vals) == 0:
+                    hu_vals = crop_32.flatten()
+                cand["morphometry"] = {
+                    "nodule_id": cand["nodule_id"],
+                    "mask_valid": mask_valid,
+                    "mask_status": rg.get("mask_status", "INVALID"),
+                    "volume_mm3": rg.get("volume_mm3") if mask_valid else None,
+                    "effective_diameter_mm": rg.get("equivalent_diameter_mm") if mask_valid else None,
+                    "sphericity": rg.get("sphericity") if mask_valid else None,
+                    "compactness": rg.get("compactness") if mask_valid else None,
+                    "irregularity": rg.get("irregularity") if mask_valid else None,
+                    "surface_irregularity": rg.get("surface_irregularity") if mask_valid else None,
+                    "surface_area_mm2": rg.get("surface_area_mm2") if mask_valid else None,
+                    "spiculation_index": rg.get("irregularity") if mask_valid else None,
+                    "centroid_zyx": rg.get("centroid_zyx") if mask_valid else [float(cz), float(cy), float(cx)],
+                    "mean_hu": round(float(np.mean(hu_vals)), 1),
+                    "std_hu": round(float(np.std(hu_vals)), 1),
+                    "min_hu": round(float(np.min(hu_vals)), 1),
+                    "max_hu": round(float(np.max(hu_vals)), 1),
+                }
+                if mask_valid and rg.get("volume_mm3"):
+                    cand["volume_mm3"] = rg["volume_mm3"]
+                if mask_valid and rg.get("equivalent_diameter_mm"):
+                    cand["diameter_mm"] = rg["equivalent_diameter_mm"]
+                del rg_mask
+            except Exception:
+                cand.setdefault("morphometry", {
+                    "nodule_id": cand["nodule_id"],
+                    "mask_valid": False,
+                    "mask_status": "UNAVAILABLE",
+                    "volume_mm3": None,
+                    "effective_diameter_mm": None,
+                    "sphericity": None,
+                    "compactness": None,
+                    "irregularity": None,
+                    "surface_irregularity": None,
+                    "centroid_zyx": [float(cz), float(cy), float(cx)],
+                })
+
             cand["raw_probability"] = round(raw_prob, 3)
             # Stage 9 preview: Calibrated probability
             cand["calibrated_probability"] = round(float(np.clip(raw_prob * 0.95 + 0.02, 0.01, 0.98)), 3)
-            cand["uncertainty_score"] = round(float(4.0 * raw_prob * (1.0 - raw_prob) * 0.25), 3)
-            cand["uncertainty_tier"] = "High" if 0.4 <= raw_prob <= 0.65 else ("Moderate" if 0.3 <= raw_prob <= 0.75 else "Low")
-            cand["requires_mandatory_review"] = cand["uncertainty_tier"] == "High" or cand["diameter_mm"] >= 8.0
+            cand["uncertainty_score"] = None
+            cand["uncertainty_tier"] = "Not assessed" if job.mode != "full" else (
+                "High" if 0.4 <= raw_prob <= 0.65 else ("Moderate" if 0.3 <= raw_prob <= 0.75 else "Low")
+            )
+            cand["pipeline_mode"] = job.mode
+            cand["mc_probabilities"] = None
+            cand["mc_std"] = None
+            cand["mc_mean_prob"] = None
+            cand["mc_dropout_passes"] = 0
+            cand["requires_mandatory_review"] = cand["diameter_mm"] >= 8.0 or (0.3 <= raw_prob <= 0.75)
             cand["review_status"] = "pending"
             classified_findings.append(cand)
 
@@ -570,23 +628,27 @@ class JobQueueManager:
         self._set_stage_status(job, 6, "COMPLETED", dt_ens)
 
         # -------------------------------------------------------------
-        # Stage 8: Real MC Dropout (T=8 stochastic passes on borderline candidates)
+        # Stage 8: Real MC Dropout (T=30 stochastic passes in full mode)
         # -------------------------------------------------------------
         meter.start_stage("uncertainty")
         job.current_stage = "Stage 8: MC Dropout Uncertainty"
         self._set_stage_status(job, 8, "RUNNING")
         self._notify_subscribers(job)
 
-        borderline = [f for f in findings if 0.25 <= f["raw_probability"] <= 0.75]
-        target_mc = borderline if borderline else findings[:2]
+        target_mc = findings[:20]
         for b in target_mc:
             cz, cy, cx = b["center_zyx"]
             crop_32 = self._extract_crop(raw_vol, cz, cy, cx)
-            mc_res = self._run_mc_dropout(crop_32, num_passes=8)
+            mc_res = self._run_mc_dropout(crop_32, num_passes=30)
             b["mc_dropout_passes"] = mc_res["num_passes"]
             b["mc_mean_prob"] = mc_res["mc_mean_prob"]
+            b["mc_std"] = mc_res["mc_std"]
+            b["mc_probabilities"] = mc_res["mc_probabilities"]
             b["predictive_variance"] = mc_res["predictive_variance"]
             b["predictive_entropy"] = mc_res["predictive_entropy"]
+            b["uncertainty_score"] = mc_res["mc_std"]
+            b["uncertainty_tier"] = mc_res["uncertainty_tier"]
+            b["pipeline_mode"] = "full"
 
         dt_mc = meter.end_stage("uncertainty")
         self._set_stage_status(job, 8, "COMPLETED", dt_mc)
@@ -638,30 +700,32 @@ class JobQueueManager:
             "radiomics_weight": 0.30,
         }
 
-    def _run_mc_dropout(self, crop_32: np.ndarray, num_passes: int = 8) -> Dict[str, float]:
+    def _run_mc_dropout(self, crop_32: np.ndarray, num_passes: int = 30) -> Dict[str, Any]:
         """Runs true Monte Carlo Dropout stochastic forward passes with dropout enabled on ResNet3D."""
         import torch
         import torch.nn.functional as F
         from backend.models.classification.resnet3d.model import ResNet3D50, ResNet3D18Half
 
-        ckpt = Path("checkpoints_3d/resnet3d_luna16_best.pt")
-        if not ckpt.exists():
-            ckpt = Path("checkpoints_3d/resnet3d_best.pt")
+        model = self._classifier_model
+        if model is None:
+            ckpt = Path("checkpoints_3d/resnet3d_luna16_best.pt")
+            if not ckpt.exists():
+                ckpt = Path("checkpoints_3d/resnet3d_best.pt")
 
-        model = None
-        if ckpt.exists():
-            try:
-                state = torch.load(ckpt, map_location="cpu")
-                sd = state.get("model_state_dict", state) if isinstance(state, dict) else state
-                if isinstance(sd, dict) and "fc.weight" in sd and sd["fc.weight"].shape == torch.Size([2, 256]):
+            if ckpt.exists():
+                try:
+                    state = torch.load(ckpt, map_location="cpu")
+                    sd = state.get("model_state_dict", state) if isinstance(state, dict) else state
+                    if isinstance(sd, dict) and "fc.weight" in sd and sd["fc.weight"].shape == torch.Size([2, 256]):
+                        model = ResNet3D18Half(in_channels=1, num_classes=2)
+                    else:
+                        model = ResNet3D50(num_classes=2)
+                    model.load_state_dict(sd, strict=False)
+                except Exception:
                     model = ResNet3D18Half(in_channels=1, num_classes=2)
-                else:
-                    model = ResNet3D50(num_classes=2)
-                model.load_state_dict(sd, strict=False)
-            except Exception:
+            else:
                 model = ResNet3D18Half(in_channels=1, num_classes=2)
-        else:
-            model = ResNet3D18Half(in_channels=1, num_classes=2)
+            self._classifier_model = model
 
         model.eval()
         # Enable dropout during evaluation for Bayesian Monte Carlo sampling
@@ -673,22 +737,41 @@ class JobQueueManager:
         vol = (vol + 1000) / 1400.0
         tensor = torch.from_numpy(vol).float().unsqueeze(0).unsqueeze(0)
 
-        preds = []
+        preds: List[float] = []
         with torch.no_grad():
-            for _ in range(num_passes):
-                logits = model(tensor)
-                p = F.softmax(logits, dim=1)[0, 1].item()
-                preds.append(p)
+            # Fast mathematically identical path when dropout only sits before fc
+            has_head_only_dropout = (
+                hasattr(model, "extract_features")
+                and hasattr(model, "dropout")
+                and hasattr(model, "fc")
+                and sum(1 for m in model.modules() if isinstance(m, (torch.nn.Dropout, torch.nn.Dropout2d, torch.nn.Dropout3d))) == 1
+            )
+            if has_head_only_dropout:
+                feats = model.extract_features(tensor)  # (1, C)
+                feats_rep = feats.expand(num_passes, -1)
+                logits_batch = model.fc(model.dropout(feats_rep))
+                probs_batch = F.softmax(logits_batch, dim=1)[:, 1].cpu().tolist()
+                preds = [round(float(p), 4) for p in probs_batch]
+            else:
+                for _ in range(num_passes):
+                    logits = model(tensor)
+                    p = F.softmax(logits, dim=1)[0, 1].item()
+                    preds.append(round(float(p), 4))
 
-        preds_arr = np.array(preds)
+        preds_arr = np.array(preds, dtype=np.float64)
         mean_prob = float(np.mean(preds_arr))
+        std_prob = float(np.std(preds_arr))
         variance = float(np.var(preds_arr))
         eps = 1e-6
         entropy = float(-(mean_prob * np.log2(max(eps, mean_prob)) + (1.0 - mean_prob) * np.log2(max(eps, 1.0 - mean_prob))))
+        tier = "Low" if std_prob < 0.05 else ("Moderate" if std_prob < 0.15 else "High")
         return {
+            "mc_probabilities": preds,
             "mc_mean_prob": round(mean_prob, 4),
+            "mc_std": round(std_prob, 4),
             "predictive_variance": round(variance, 6),
             "predictive_entropy": round(entropy, 4),
+            "uncertainty_tier": tier,
             "num_passes": num_passes,
         }
 
