@@ -444,6 +444,12 @@ export const ViewerAndSchematicColumn: React.FC<ViewerAndSchematicColumnProps> =
   const overlayStatusLabel =
     overlay === 'Attention' && overlayResult?.status !== 'GENERATED'
       ? 'not trained'
+      : overlay === 'Segmentation'
+      ? !studyId
+        ? 'heuristic (3D region growing; U-Net not trained)'
+        : overlayResult?.status === 'GENERATED'
+        ? 'GENERATED (heuristic 3D region growing; U-Net not trained)'
+        : `${overlayResult?.status || 'UNAVAILABLE'} (U-Net not trained)`
       : !studyId
       ? 'UNAVAILABLE (no active study)'
       : overlayResult?.modelStatus === 'not trained'

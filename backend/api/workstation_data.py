@@ -451,7 +451,32 @@ def build_demo_bundle(results_dir: Path = Path("results")) -> Dict[str, Any]:
                 split_counts[k] = len(v)
 
     thumbnail_eq: Dict[str, Any] = {"status": "UNAVAILABLE", "reason": "No cached candidate coordinates in results/."}
-    histogram_eq: Dict[str, Any] = {"status": "UNAVAILABLE", "reason": "No cached candidate predictions in results/."}
+    prob_dist_eq: Dict[str, Any] = {
+        "status": "UNAVAILABLE",
+        "kind": "calibrated_probability_distribution",
+        "reason": "No calibrated probability distribution in results/.",
+    }
+
+    # Tracked fallback from results/exp_01_metrics.json (works without untracked .npz files)
+    tier_strat = (
+        exp_data.get("uncertainty_mc_dropout", {})
+        .get("luna16_candidates", {})
+        .get("luna16_candidates", {})
+        .get("tier_stratification", {})
+        if isinstance(exp_data, dict)
+        else {}
+    )
+    if tier_strat:
+        prob_dist_eq = {
+            "status": "AVAILABLE",
+            "kind": "calibrated_probability_distribution",
+            "source_file": exp_path.as_posix(),
+            "note": "Calibrated uncertainty stratification from tracked results/exp_01_metrics.json (not a lung HU histogram).",
+            "tier_counts": {
+                k: int(v.get("count", 0)) for k, v in tier_strat.items() if isinstance(v, dict)
+            },
+        }
+
     cache_npz = results_dir / "test_stream_cache.npz"
     if cache_npz.is_file():
         try:
@@ -499,7 +524,7 @@ def build_demo_bundle(results_dir: Path = Path("results")) -> Dict[str, Any]:
                     },
                 }
 
-                # Histogram equivalent derived directly from real test_stream_cache.npz probs split at median X
+                # Calibrated probability distribution derived from test_stream_cache.npz (not a lung HU histogram)
                 x_vals = coords[:, 0]
                 med_x = float(np.median(x_vals))
                 right_probs = probs[x_vals < med_x]
@@ -507,8 +532,10 @@ def build_demo_bundle(results_dir: Path = Path("results")) -> Dict[str, Any]:
                 prob_edges = np.linspace(0.0, 1.0, 11)
                 rcounts, _ = np.histogram(right_probs, bins=prob_edges)
                 lcounts, _ = np.histogram(left_probs, bins=prob_edges)
-                histogram_eq = {
+                prob_dist_eq = {
                     "status": "AVAILABLE",
+                    "kind": "calibrated_probability_distribution",
+                    "note": "Precomputed calibrated probability distribution split at median X (not a CT lung HU histogram).",
                     "source_file": cache_npz.as_posix(),
                     "metric": "positive_class_probability",
                     "bin_edges": [round(float(e), 2) for e in prob_edges.tolist()],
@@ -527,7 +554,7 @@ def build_demo_bundle(results_dir: Path = Path("results")) -> Dict[str, Any]:
         "operating_threshold": 0.5872,
         "results_validation_threshold": operating_threshold,
         "thumbnail_equivalent": thumbnail_eq,
-        "histogram_equivalent": histogram_eq,
+        "probability_distribution_equivalent": prob_dist_eq,
         "benchmark_summary": {
             "experiment_id": exp_data.get("experiment_id"),
             "model_architecture": exp_data.get("model_architecture"),

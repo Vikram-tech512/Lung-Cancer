@@ -200,11 +200,13 @@ def test_demo_bundle_derived_from_real_results_files(tmp_path):
     assert bundle["benchmark_summary"]["roc_auc"] == exp_real["primary_metrics"]["roc_auc"]
     assert bundle["benchmark_summary"]["test_scans_total"] == exp_real["test_scans_total"]
 
-    # Verify demo thumbnail & histogram equivalents are derived from real results/
+    # Verify demo thumbnail & calibrated probability distribution equivalents from real results/
+    assert "histogram_equivalent" not in bundle
     assert bundle["thumbnail_equivalent"]["status"] == "AVAILABLE"
     assert bundle["thumbnail_equivalent"]["planes"]["axial"].startswith("data:image/png;base64,")
-    assert bundle["histogram_equivalent"]["status"] == "AVAILABLE"
-    assert sum(bundle["histogram_equivalent"]["patient_right_counts"]) > 0
+    assert bundle["probability_distribution_equivalent"]["status"] == "AVAILABLE"
+    assert bundle["probability_distribution_equivalent"]["kind"] == "calibrated_probability_distribution"
+    assert sum(bundle["probability_distribution_equivalent"]["patient_right_counts"]) > 0
 
     # Empty directory -> UNAVAILABLE
     empty_bundle = build_demo_bundle(results_dir=tmp_path)

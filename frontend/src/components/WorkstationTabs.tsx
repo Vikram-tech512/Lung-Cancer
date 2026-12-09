@@ -55,16 +55,31 @@ export const WorkstationTabs: React.FC<WorkstationTabsProps> = ({
         <div className="ws-tab-strip" role="tablist" aria-label="Overlay map layer">
           {OVERLAY_TABS.map((o) => {
             const active = overlay === o;
+            const statusTag =
+              o === 'Segmentation' ? 'heuristic' : o === 'Attention' ? 'not trained' : null;
             return (
               <button
                 key={o}
                 type="button"
                 role="tab"
                 aria-selected={active}
+                aria-label={statusTag ? `${o} (${statusTag})` : o}
                 onClick={() => onChangeOverlay(o)}
                 className={`ws-tab-btn ${active ? 'ws-tab-btn--active' : ''}`}
               >
                 {o}
+                {statusTag && (
+                  <span
+                    style={{
+                      marginLeft: '5px',
+                      fontSize: '9px',
+                      fontFamily: 'var(--font-mono)',
+                      opacity: 0.78,
+                    }}
+                  >
+                    ({statusTag})
+                  </span>
+                )}
               </button>
             );
           })}

@@ -1,24 +1,7 @@
 /* ==========================================================================
    Lung Cancer AI Research Platform — Rounded Dark Workstation Design System
-   Zero external font/CDN requests; uses locally installed Inter / JetBrains Mono
-   when available with crisp native UI & monospace fallbacks.
+   Bundled Inter & JetBrains Mono .woff2 fonts via @fontsource (zero external requests).
    ========================================================================== */
-
-@font-face {
-  font-family: 'Inter';
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-  src: local('Inter'), local('Inter Variable'), local('Segoe UI');
-}
-
-@font-face {
-  font-family: 'JetBrains Mono';
-  font-style: normal;
-  font-weight: 100 800;
-  font-display: swap;
-  src: local('JetBrains Mono'), local('Cascadia Mono'), local('Consolas');
-}
 
 :root {
   /* Core Surfaces */

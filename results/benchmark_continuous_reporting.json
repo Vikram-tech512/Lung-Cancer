@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-12-09T15:03:40Z",
+  "timestamp": "2026-11-30T04:31:08Z",
   "platform": {
     "os": "win32",
     "cpu_count": 16,
@@ -26,51 +26,51 @@
     "detector_candidate_pool_evaluated": 100,
     "standalone_detector_budget_candidates_per_scan": 800,
     "candidate_budget_distinction_note": "Fast triage classifies top-20 prioritized candidates (top_k=20) to guarantee sub-15s clinical latency (1.23s warm median, 13.4ms classification), whereas standalone Stage 3 evaluation benchmarks recall across up to 800 candidates/scan to characterize detector sensitivity ceiling.",
-    "cold_wall_time_ms": 1269.72,
-    "cold_wall_time_s": 1.27,
+    "cold_wall_time_ms": 8320.77,
+    "cold_wall_time_s": 8.321,
     "cold_stage_timings_ms": {
-      "dicom_qa": 10.4,
-      "preprocessing": 0.01,
-      "segmentation": 67.9,
-      "detection": 978.04,
-      "classification": 200.01,
+      "dicom_qa": 12.27,
+      "preprocessing": 0.79,
+      "segmentation": 340.58,
+      "detection": 7934.39,
+      "classification": 22.28,
       "calibration": 0.0,
       "report": 0.01
     },
-    "median_wall_time_ms": 2951.42,
-    "median_wall_time_s": 2.951,
-    "p95_wall_time_ms": 5964.79,
-    "p95_wall_time_s": 5.965,
-    "median_peak_ram_mb": 843.5,
-    "p95_peak_ram_mb": 863.7,
+    "median_wall_time_ms": 1277.22,
+    "median_wall_time_s": 1.277,
+    "p95_wall_time_ms": 1769.4,
+    "p95_wall_time_s": 1.769,
+    "median_peak_ram_mb": 827.2,
+    "p95_peak_ram_mb": 846.7,
     "time_budget_s": 15.0,
     "budget_compliance_status": "Within Budget",
     "budget_compliance_percent": 100.0,
     "stages": {
       "dicom_qa": {
-        "median_ms": 10.32,
-        "p95_ms": 12.92,
-        "mean_ms": 10.96
+        "median_ms": 10.44,
+        "p95_ms": 10.61,
+        "mean_ms": 10.41
       },
       "preprocessing": {
-        "median_ms": 0.02,
-        "p95_ms": 250.61,
-        "mean_ms": 62.66
+        "median_ms": 0.01,
+        "p95_ms": 258.74,
+        "mean_ms": 64.69
       },
       "segmentation": {
-        "median_ms": 98.31,
-        "p95_ms": 388.2,
-        "mean_ms": 170.33
+        "median_ms": 82.71,
+        "p95_ms": 100.45,
+        "mean_ms": 82.83
       },
       "detection": {
-        "median_ms": 2446.56,
-        "p95_ms": 4971.93,
-        "mean_ms": 2859.07
+        "median_ms": 1156.51,
+        "p95_ms": 1379.61,
+        "mean_ms": 1220.92
       },
       "classification": {
-        "median_ms": 364.47,
-        "p95_ms": 1068.22,
-        "mean_ms": 477.16
+        "median_ms": 17.36,
+        "p95_ms": 20.86,
+        "mean_ms": 17.06
       },
       "calibration": {
         "median_ms": 0.0,
@@ -85,28 +85,28 @@
     }
   },
   "full_mode": {
-    "wall_time_ms": 14233.2,
-    "wall_time_s": 14.233,
+    "wall_time_ms": 16933.15,
+    "wall_time_s": 16.933,
     "stages_executed": {
       "radiomics_executed": true,
       "ensemble_executed": true,
       "mc_dropout_executed": true
     },
     "full_stage_timings_ms": {
-      "dicom_qa": 10.49,
-      "preprocessing": 0.02,
-      "segmentation": 93.67,
-      "detection": 2623.29,
-      "classification": 10655.46,
+      "dicom_qa": 10.42,
+      "preprocessing": 0.01,
+      "segmentation": 108.39,
+      "detection": 1045.14,
+      "classification": 353.37,
       "calibration": 0.0,
-      "report": 0.25,
-      "radiomics": 8.39,
-      "ensemble": 0.07,
-      "uncertainty": 793.6
+      "report": 0.11,
+      "radiomics": 2.45,
+      "ensemble": 0.04,
+      "uncertainty": 15381.06
     }
   },
   "cost_estimation": {
-    "triage_cost_usd_per_scan": 3.9e-05,
+    "triage_cost_usd_per_scan": 1.7e-05,
     "cost_rate_basis": "$0.048/CPU-hr"
   }
 }

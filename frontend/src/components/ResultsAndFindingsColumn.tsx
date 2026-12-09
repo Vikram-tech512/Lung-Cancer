@@ -43,7 +43,7 @@ export const ResultsAndFindingsColumn: React.FC<ResultsAndFindingsColumnProps> =
     ? `UNCERTAINTY ${activeFinding.uncertainty_tier.toUpperCase()}`
     : 'UNCERTAINTY N/A';
 
-  const detectorName = activeFinding?.detector_backend || (findings.length > 0 ? 'Multi-Scale LoG' : 'N/A');
+  const detectorName = activeFinding?.detector_backend || (findings.length > 0 ? 'Multi-Scale LoG (heuristic)' : 'Multi-Scale LoG (heuristic)');
   const pipelineModeLabel =
     activeFinding?.pipeline_mode === 'full'
       ? 'Full'

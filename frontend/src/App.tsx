@@ -479,6 +479,52 @@ export const App: React.FC = () => {
               }}
             />
 
+            {contentTab === 'Evidence' && (
+              <section className="ws-card" aria-label="Model Status and Evidence Table">
+                <div className="ws-card-title-row">
+                  <div>
+                    <h2 className="ws-card-title">Model Status &amp; Evaluation Evidence</h2>
+                    <p className="ws-card-subtitle">Matches README model registry; evaluation does not imply clinical validation</p>
+                  </div>
+                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: '10px', color: 'var(--text-secondary)' }}>
+                    {demoBundle?.source_files?.length ? `${demoBundle.source_files.length} results files loaded` : 'README status'}
+                  </span>
+                </div>
+                <div style={{ overflowX: 'auto' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', textAlign: 'left' }}>
+                    <thead>
+                      <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-muted)' }}>
+                        <th style={{ padding: '7px 8px' }}>Component</th>
+                        <th style={{ padding: '7px 8px' }}>Trained?</th>
+                        <th style={{ padding: '7px 8px' }}>Evaluated?</th>
+                        <th style={{ padding: '7px 8px' }}>Evidence (results file)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[
+                        ['ResNet3D-18 Half', 'Yes', 'Yes', 'results/table1_test_metrics.csv, results/exp_01_metrics.json'],
+                        ['ResNet3D-50', 'not trained', 'not evaluated', '—'],
+                        ['DenseNet3D-121', 'not trained', 'not evaluated', '—'],
+                        ['Swin Transformer 3D (Attention)', 'not trained', 'not evaluated', '—'],
+                        ['HybridViT placeholder', 'not trained', 'not evaluated', '—'],
+                        ['3D U-Net (Segmentation)', 'not trained', 'not evaluated', '—'],
+                        ['nnU-Net wrapper', 'not trained', 'not evaluated', '—'],
+                        ['Multimodal ensemble', 'not trained', 'not evaluated', '—'],
+                        ['Stage 3 heuristic candidate detector', 'No (heuristic)', 'Yes (pipeline-level)', 'results/exp_01_metrics.json'],
+                      ].map(([comp, trained, evaluated, evidence]) => (
+                        <tr key={comp} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                          <td style={{ padding: '6px 8px', color: 'var(--text-primary)', fontWeight: 500 }}>{comp}</td>
+                          <td style={{ padding: '6px 8px', fontFamily: 'var(--font-mono)', fontSize: '11px', color: trained === 'Yes' ? 'var(--accent-green)' : trained.includes('heuristic') ? 'var(--accent-orange)' : 'var(--text-muted)' }}>{trained}</td>
+                          <td style={{ padding: '6px 8px', fontFamily: 'var(--font-mono)', fontSize: '11px', color: 'var(--text-secondary)' }}>{evaluated}</td>
+                          <td style={{ padding: '6px 8px', fontFamily: 'var(--font-mono)', fontSize: '11px', color: 'var(--text-secondary)' }}>{evidence}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            )}
+
             <main className="ws-grid">
               <ResultsAndFindingsColumn
                 studyId={currentStudyId}

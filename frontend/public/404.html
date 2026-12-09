@@ -3,43 +3,88 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Page Not Found - Lung Cancer AI Platform</title>
+  <title>404 - Lung Cancer AI Research Platform</title>
   <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      background-color: #0b0f19;
-      color: #f1f5f9;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: #000000;
+      color: #ffffff;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       display: flex;
-      flex-direction: column;
       align-items: center;
       justify-content: center;
       min-height: 100vh;
-      margin: 0;
-      text-align: center;
+      padding: 20px;
     }
-    h1 { font-size: 2.5rem; margin-bottom: 0.5rem; color: #38bdf8; }
-    p { color: #94a3b8; margin-bottom: 1.5rem; }
-    a {
-      background: linear-gradient(135deg, #0284c7, #2563eb);
-      color: white;
-      padding: 0.75rem 1.5rem;
-      border-radius: 0.5rem;
+    .shell {
+      width: 100%;
+      max-width: 520px;
+      background-color: #0c0d10;
+      border: 1px solid #1e2025;
+      border-radius: 28px;
+      padding: 20px;
+    }
+    .card {
+      background-color: #1c1d20;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 24px;
+      padding: 28px;
+    }
+    .eyebrow {
+      font-family: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
+      font-size: 11px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: #ff5a2a;
+      margin-bottom: 8px;
+    }
+    h1 {
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin-bottom: 10px;
+    }
+    p {
+      font-size: 14px;
+      line-height: 1.5;
+      color: #c5c9d3;
+      margin-bottom: 22px;
+    }
+    a.cta {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background-color: #2f7cff;
+      color: #0b0c0e;
+      padding: 10px 18px;
+      border-radius: 9999px;
       text-decoration: none;
-      font-weight: 600;
-      transition: opacity 0.2s;
+      font-weight: 700;
+      font-size: 13px;
     }
-    a:hover { opacity: 0.9; }
+    a.cta:hover { background-color: #4c90ff; }
+    a.cta:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
+    .ruo {
+      margin-top: 16px;
+      font-size: 11px;
+      color: #9ea4b0;
+    }
   </style>
   <script>
-    // In SPA, if a path was refreshed, redirect back to root
     if (window.location.pathname !== '/' && window.location.pathname !== '/404.html') {
       window.location.replace('/');
     }
   </script>
 </head>
 <body>
-  <h1>404 - Not Found</h1>
-  <p>The requested page could not be found.</p>
-  <a href="/">Return to Clinical AI Platform</a>
+  <main class="shell">
+    <section class="card">
+      <div class="eyebrow">HTTP 404</div>
+      <h1>404 - Not Found</h1>
+      <p>The requested workstation route could not be found.</p>
+      <a class="cta" href="/">Return to Workstation</a>
+      <div class="ruo">Research use only, not for clinical decisions.</div>
+    </section>
+  </main>
 </body>
 </html>
