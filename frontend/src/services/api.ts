@@ -16,6 +16,8 @@
  *   3. Relative '/api/v2' (proxied by Vite/server)
  */
 
+import { extractPreviewSliceRGBA, ViewingPlane } from '../utils/coordinateTransforms';
+
 export function getStoredBackendUrl(): string {
   try {
     const val = localStorage.getItem('backend_url') || localStorage.getItem('api_base_url');
@@ -59,15 +61,79 @@ export function setStoredApiKey(key: string): void {
   } catch {}
 }
 
+export function isLocalhostHost(hostname: string): boolean {
+  const h = hostname.toLowerCase();
+  return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]';
+}
+
+export function validateBackendUrl(
+  rawUrl: string,
+  pageProtocol?: string,
+): { valid: boolean; normalized: string; error?: string } {
+  const trimmed = rawUrl.trim().replace(/\/+$/, '');
+  if (!trimmed) {
+    return { valid: true, normalized: '/api/v2' };
+  }
+  if (trimmed.startsWith('/')) {
+    return { valid: true, normalized: '/api/v2' };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return {
+      valid: false,
+      normalized: '/api/v2',
+      error: 'Enter a valid http(s) origin URL (e.g. https://api.example.com) or leave empty for /api/v2.',
+    };
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return {
+      valid: false,
+      normalized: '/api/v2',
+      error: `Unsupported URL scheme "${parsed.protocol}". Only http:// and https:// are supported.`,
+    };
+  }
+  const activeProtocol =
+    pageProtocol ?? (typeof window !== 'undefined' ? window.location?.protocol : undefined);
+  if (activeProtocol === 'https:' && parsed.protocol !== 'https:' && !isLocalhostHost(parsed.hostname)) {
+    return {
+      valid: false,
+      normalized: '/api/v2',
+      error:
+        'Non-HTTPS backend URLs are blocked when this page is served over HTTPS. Use an HTTPS tunnel (e.g. Cloudflare Tunnel) or http://localhost (which may trigger a browser "Local Network Access" prompt).',
+    };
+  }
+  return { valid: true, normalized: normalizeBackendUrl(trimmed) };
+}
+
+export function normalizeBackendUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim().replace(/\/+$/, '');
+  if (!trimmed || trimmed.startsWith('/')) return '/api/v2';
+  try {
+    const parsed = new URL(trimmed);
+    if (isLocalhostHost(parsed.hostname) && parsed.port === '31415') {
+      return '/api/v2';
+    }
+    return `${parsed.origin}/api/v2`;
+  } catch {
+    // Strip accidental /v1, /api/v1, or /v1/api/v2 suffixes before normalizing to /api/v2
+    const stripped = trimmed.replace(/\/(?:v1(?:\/api\/v2)?|api\/v1)$/i, '').replace(/\/+$/, '');
+    if (/^https?:\/\/(?:localhost|127\.0\.0\.1):31415(?:\/|$)/i.test(stripped)) {
+      return '/api/v2';
+    }
+    return stripped.endsWith('/api/v2') ? stripped : `${stripped}/api/v2`;
+  }
+}
+
 export function getApiBase(): string {
   const custom = getStoredBackendUrl();
   if (custom) {
-    const clean = custom.replace(/\/+$/, '');
-    return clean.endsWith('/api/v2') ? clean : `${clean}/api/v2`;
+    const check = validateBackendUrl(custom);
+    return check.valid ? check.normalized : '/api/v2';
   }
   if (import.meta.env?.VITE_API_BASE_URL) {
-    const envBase = (import.meta.env.VITE_API_BASE_URL as string).trim().replace(/\/+$/, '');
-    return envBase.endsWith('/api/v2') ? envBase : `${envBase}/api/v2`;
+    return normalizeBackendUrl(import.meta.env.VITE_API_BASE_URL as string);
   }
   return '/api/v2';
 }
@@ -120,6 +186,119 @@ export function recordApiTelemetry(response: Response | null | undefined, client
     requestId: reqId || lastTelemetry.requestId,
   };
   telemetryListeners.forEach((cb) => cb(lastTelemetry));
+}
+
+export interface SliceRenderResult {
+  imageBitmap?: ImageBitmap;
+  rgbaSlice?: { width: number; height: number; rgba: Uint8ClampedArray };
+  totalSlices: number;
+}
+
+export interface SliceSource {
+  readonly isStaticPreview: boolean;
+  loadSlice(plane: ViewingPlane, sliceIndex: number): Promise<SliceRenderResult>;
+}
+
+export interface DemoCaseIndexEntry {
+  case_id: string;
+  series_uid: string;
+  split: string;
+  subset: string;
+  finding_count: number;
+  below_threshold_count?: number;
+  reference_count: number;
+  missed_count: number;
+  thumbnail: string;
+  meta_url: string;
+  volume_url: string;
+  volume_bytes: number;
+}
+
+export interface DemoCaseMeta {
+  case_id: string;
+  series_uid: string;
+  split: string;
+  subset: string;
+  original_shape_zyx: [number, number, number];
+  original_spacing_zyx: [number, number, number];
+  origin_xyz: [number, number, number];
+  preview_shape_zyx: [number, number, number];
+  preview_spacing_zyx: [number, number, number];
+  crop_offset_zyx: [number, number, number];
+  scale_to_original: [number, number, number];
+  detector_name: string;
+  classifier_checkpoint: string;
+  mode?: string;
+  operating_threshold?: number;
+  stage_timings_ms: Record<string, number>;
+  findings: any[];
+  below_threshold_findings?: any[];
+  detector_only_candidates?: any[];
+  reference_annotations: Array<{
+    ref_id: string;
+    world_xyz_mm: [number, number, number];
+    diameter_mm: number;
+    voxel_zyx: [number, number, number];
+  }>;
+  disclaimer?: string;
+}
+
+export class StaticSliceSource implements SliceSource {
+  readonly isStaticPreview = true;
+  private volumePromise: Promise<Uint8Array> | null = null;
+
+  constructor(
+    private volumeUrl: string,
+    private previewShapeZyx: [number, number, number],
+  ) {}
+
+  private getVolume(): Promise<Uint8Array> {
+    if (!this.volumePromise) {
+      this.volumePromise = (async () => {
+        const res = await fetch(this.volumeUrl);
+        if (!res.ok) throw new Error(`Failed to fetch demo volume (${res.status})`);
+        if (typeof DecompressionStream !== 'undefined' && res.body) {
+          const ds = new DecompressionStream('gzip');
+          const decompressed = res.body.pipeThrough(ds);
+          const buf = await new Response(decompressed).arrayBuffer();
+          return new Uint8Array(buf);
+        }
+        const buf = await res.arrayBuffer();
+        return new Uint8Array(buf);
+      })();
+    }
+    return this.volumePromise;
+  }
+
+  async loadSlice(plane: ViewingPlane, sliceIndex: number): Promise<SliceRenderResult> {
+    const bytes = await this.getVolume();
+    const [D, H, W] = this.previewShapeZyx;
+    const totalSlices = plane === 'axial' ? D : plane === 'coronal' ? H : W;
+    const rgbaSlice = extractPreviewSliceRGBA(bytes, this.previewShapeZyx, plane, sliceIndex);
+    return { rgbaSlice, totalSlices };
+  }
+}
+
+export async function loadDemoCasesIndex(): Promise<{
+  cases: DemoCaseIndexEntry[];
+  disclaimer: string;
+  operating_threshold?: number;
+}> {
+  const res = await fetch('/demo/cases.json');
+  if (!res.ok) throw new Error(`Failed to load demo index (${res.status})`);
+  return res.json();
+}
+
+export async function loadDemoCaseMeta(metaUrl: string): Promise<DemoCaseMeta> {
+  const res = await fetch(metaUrl);
+  if (!res.ok) throw new Error(`Failed to load demo case meta (${res.status})`);
+  return res.json();
+}
+
+export async function loadDemoMetrics(): Promise<any> {
+  const res = await fetch('/demo/metrics.json');
+  if (!res.ok) throw new Error(`Failed to load demo metrics (${res.status})`);
+  return res.json();
 }
 
 export async function trackedFetch(
@@ -557,7 +736,7 @@ export interface AllowlistedDicomTags {
   voxel_spacing: {
     slice_thickness_mm: number;
     pixel_spacing_mm: [number, number];
-  };
+  } | null;
   series_description: string;
 }
 

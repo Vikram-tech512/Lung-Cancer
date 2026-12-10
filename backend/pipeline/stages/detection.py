@@ -236,19 +236,32 @@ class DetectionStage:
             blob = np.argwhere(patch >= thresh)
 
             if len(blob) >= 4:
-                p_coords = blob * np.array([dz2, dy2, dx2])
-                centered = p_coords - p_coords.mean(axis=0)
-                cov = (centered.T @ centered) / len(blob)
-                eigs = np.sort(np.linalg.eigvalsh(cov))[::-1]
-                e1, e2, e3 = max(float(eigs[0]), 1e-4), max(float(eigs[1]), 1e-4), max(float(eigs[2]), 1e-4)
-                elongation = float(np.sqrt(e1 / e2))
-                flatness = float(np.sqrt(e2 / e3))
+                is_thin_2d = down_raw.shape[0] < 3 or len(np.unique(blob[:, 0])) <= 1
+                if is_thin_2d:
+                    p_coords_2d = blob[:, 1:] * np.array([dy2, dx2])
+                    centered_2d = p_coords_2d - p_coords_2d.mean(axis=0)
+                    cov_2d = (centered_2d.T @ centered_2d) / len(blob)
+                    eigs_2d = np.sort(np.linalg.eigvalsh(cov_2d))[::-1]
+                    e1, e2 = max(float(eigs_2d[0]), 1e-4), max(float(eigs_2d[1]), 1e-4)
+                    elongation = float(np.sqrt(e1 / e2))
+                    if elongation > 5.5:
+                        continue
+                    area_mm2 = len(blob) * (dy2 * dx2)
+                    diam_mm = float(2.0 * np.sqrt(area_mm2 / np.pi))
+                else:
+                    p_coords = blob * np.array([dz2, dy2, dx2])
+                    centered = p_coords - p_coords.mean(axis=0)
+                    cov = (centered.T @ centered) / len(blob)
+                    eigs = np.sort(np.linalg.eigvalsh(cov))[::-1]
+                    e1, e2, e3 = max(float(eigs[0]), 1e-4), max(float(eigs[1]), 1e-4), max(float(eigs[2]), 1e-4)
+                    elongation = float(np.sqrt(e1 / e2))
+                    flatness = float(np.sqrt(e2 / e3))
 
-                if elongation > 5.5 or flatness > 7.0:
-                    continue
+                    if elongation > 5.5 or flatness > 7.0:
+                        continue
 
-                vol_mm3 = len(blob) * (dz2 * dy2 * dx2)
-                diam_mm = float(2.0 * ((3.0 * vol_mm3) / (4.0 * np.pi)) ** (1.0 / 3.0))
+                    vol_mm3 = len(blob) * (dz2 * dy2 * dx2)
+                    diam_mm = float(2.0 * ((3.0 * vol_mm3) / (4.0 * np.pi)) ** (1.0 / 3.0))
                 if diam_mm < 2.0 or diam_mm > 40.0:
                     continue
             else:

@@ -4,6 +4,7 @@
    ========================================================================== */
 
 :root {
+  color-scheme: dark;
   /* Core Surfaces */
   --bg-page: #000000;
   --bg-shell: #0c0d10;
@@ -435,6 +436,7 @@ canvas:focus-visible,
   font-size: 12px;
   font-weight: 500;
   color: var(--text-secondary);
+  white-space: nowrap;
   transition: background-color 140ms ease, color 140ms ease;
 }
 
@@ -744,6 +746,25 @@ canvas:focus-visible,
 
 .ws-spin {
   animation: ws-spin 1s linear infinite;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #343842 transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: #343842;
+  border-radius: 9999px;
 }
 
 @keyframes ws-spin {

@@ -261,3 +261,24 @@ def test_lung_hu_histogram_flipped_orientation_and_out_of_range_counts():
     finally:
         STUDY_STORE.pop(sid_a, None)
         STUDY_STORE.pop(sid_b, None)
+
+
+def test_demo_bundle_reads_frozen_threshold_from_exp_01_metrics(tmp_path):
+    import json
+    from pathlib import Path
+    from backend.api.workstation_data import build_demo_bundle
+
+    exp_path = Path("results/exp_01_metrics.json")
+    if exp_path.is_file():
+        expected = json.loads(exp_path.read_text(encoding="utf-8"))[
+            "test_froc_subset3"
+        ]["headline_validation_frozen_operating_points"]["target_1_0_fp_scan"]["threshold"]
+        r = client.get("/api/v2/demo/bundle")
+        assert r.status_code == 200
+        assert r.json()["operating_threshold"] == expected
+
+    # When metrics file has no threshold, operating_threshold must be None (never hardcoded)
+    (tmp_path / "split_manifest.json").write_text('{"train": ["a"]}', encoding="utf-8")
+    empty_bundle = build_demo_bundle(results_dir=tmp_path)
+    assert empty_bundle["status"] == "AVAILABLE"
+    assert empty_bundle["operating_threshold"] is None

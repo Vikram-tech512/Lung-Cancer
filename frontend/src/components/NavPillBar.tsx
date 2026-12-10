@@ -33,6 +33,7 @@ export interface NavPillBarProps {
   onChangeApiKey: (val: string) => void;
   onSaveSettings: () => void;
   onResetSettings: () => void;
+  backendUrlError?: string | null;
 }
 
 function getNavIcon(id: TopNavSection) {
@@ -69,6 +70,7 @@ export const NavPillBar: React.FC<NavPillBarProps> = ({
   onChangeApiKey,
   onSaveSettings,
   onResetSettings,
+  backendUrlError = null,
 }) => {
   const statusColor =
     backendReady === true
@@ -81,7 +83,7 @@ export const NavPillBar: React.FC<NavPillBarProps> = ({
     <header className="ws-topbar">
       {/* Logo-less text-only project name */}
       <div className="ws-brand">
-        <span className="ws-brand-title">Lung Cancer AI Research</span>
+        <span className="ws-brand-title">Lung Nodule AI Research</span>
         <span className="ws-brand-sub">Thoracic CT Workstation</span>
       </div>
 
@@ -348,9 +350,26 @@ export const NavPillBar: React.FC<NavPillBarProps> = ({
               />
             </div>
 
+            {backendUrlError && (
+              <div
+                role="alert"
+                style={{
+                  fontSize: '11px',
+                  lineHeight: 1.4,
+                  color: '#fecaca',
+                  backgroundColor: 'rgba(127, 29, 29, 0.45)',
+                  border: '1px solid rgba(248, 113, 113, 0.45)',
+                  borderRadius: 'var(--radius-sm)',
+                  padding: '8px 10px',
+                }}
+              >
+                {backendUrlError}
+              </div>
+            )}
+
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
               <button type="button" className="ws-pill-btn" onClick={onResetSettings}>
-                Reset
+                Reset default
               </button>
               <button type="button" className="ws-pill-btn ws-pill-btn--blue" onClick={onSaveSettings}>
                 Save &amp; Connect

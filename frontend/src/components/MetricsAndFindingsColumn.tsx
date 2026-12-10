@@ -10,7 +10,7 @@ export interface MetricsAndFindingsColumnProps {
   latencyMs: number | null;
   findings: WorkstationFinding[];
   selectedNoduleId: string;
-  operatingThreshold: number;
+  operatingThreshold: number | null;
   onJumpToFinding: (finding: WorkstationFinding) => void;
   histograms: LungHuHistogramsResponse | null;
 }
@@ -149,11 +149,12 @@ export const MetricsAndFindingsColumn: React.FC<MetricsAndFindingsColumnProps> =
     },
   ];
 
-  const legendBands = [
-    operatingThreshold,
-    operatingThreshold * 0.75,
-    operatingThreshold * 0.25,
-  ].map((sampleP) => getProbabilityBand(sampleP, operatingThreshold));
+  const legendBands =
+    operatingThreshold !== null
+      ? [operatingThreshold, operatingThreshold * 0.75, operatingThreshold * 0.25].map((sampleP) =>
+          getProbabilityBand(sampleP, operatingThreshold),
+        )
+      : [getProbabilityBand(null, null)];
 
   return (
     <div className="ws-col ws-col--right">
@@ -212,7 +213,9 @@ export const MetricsAndFindingsColumn: React.FC<MetricsAndFindingsColumnProps> =
         <div className="ws-card-title-row">
           <div>
             <h2 className="ws-card-title">Finding Cards</h2>
-            <p className="ws-card-subtitle">Coloured by frozen threshold ({operatingThreshold.toFixed(4)})</p>
+            <p className="ws-card-subtitle">
+              Coloured by frozen threshold ({operatingThreshold !== null ? operatingThreshold.toFixed(4) : 'N/A'})
+            </p>
           </div>
           <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
             {legendBands.map((b) => (

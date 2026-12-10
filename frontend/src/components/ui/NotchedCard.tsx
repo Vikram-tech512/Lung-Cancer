@@ -1,17 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, ArrowUpRight, Info, Loader2 } from 'lucide-react';
 
-export const FROZEN_OPERATING_THRESHOLD = 0.5872;
-
 /**
- * Ratio of FROZEN_OPERATING_THRESHOLD defining the lower bound of the
- * "Just below threshold" (purple) probability band:
+ * Ratio of the API-provided frozen operating threshold defining the lower bound
+ * of the "Just below threshold" (purple) probability band:
  *   - At/above threshold (orange): p >= threshold
- *   - Just below threshold (purple): [0.5 * threshold, threshold) = [0.2936, 0.5872)
+ *   - Just below threshold (purple): [0.5 * threshold, threshold)
  *   - Lower probability (teal): p < 0.5 * threshold
  */
 export const JUST_BELOW_LOWER_RATIO = 0.5;
-export const JUST_BELOW_THRESHOLD_LOWER = FROZEN_OPERATING_THRESHOLD * JUST_BELOW_LOWER_RATIO;
 
 export type ProbabilityBandKey = 'at_or_above' | 'just_below' | 'lower' | 'unassessed';
 
@@ -26,11 +23,15 @@ export interface ProbabilityBandSpec {
 
 export function getProbabilityBand(
   probability: number | null | undefined,
-  threshold: number = FROZEN_OPERATING_THRESHOLD,
+  threshold: number | null | undefined,
 ): ProbabilityBandSpec {
-  const lowerBound = (threshold * JUST_BELOW_LOWER_RATIO).toFixed(4);
-  const thrLabel = threshold.toFixed(4);
-  if (typeof probability !== 'number' || !Number.isFinite(probability)) {
+  if (
+    typeof threshold !== 'number' ||
+    !Number.isFinite(threshold) ||
+    threshold <= 0 ||
+    typeof probability !== 'number' ||
+    !Number.isFinite(probability)
+  ) {
     return {
       band: 'unassessed',
       label: 'Not assessed',
@@ -40,6 +41,8 @@ export function getProbabilityBand(
       subtleBg: 'rgba(255, 255, 255, 0.08)',
     };
   }
+  const lowerBound = (threshold * JUST_BELOW_LOWER_RATIO).toFixed(4);
+  const thrLabel = threshold.toFixed(4);
   if (probability >= threshold) {
     return {
       band: 'at_or_above',

@@ -12,7 +12,7 @@ export interface ScanSelectorStripProps {
   scans: LibraryScanOption[];
   selectedIndex: number;
   onSelectIndex: (index: number) => void;
-  onUploadFile: (file: File) => void;
+  onUploadFile: (fileOrFiles: File | File[]) => void;
   onLoadExampleScan: () => void;
   onLoadDemoCases: () => void;
   busy?: boolean;
@@ -152,17 +152,21 @@ export const ScanSelectorStrip: React.FC<ScanSelectorStripProps> = ({
           </button>
         </div>
 
-        {/* Upload DICOM / MHD */}
+        {/* Upload DICOM / MHD / Images */}
         <input
           ref={fileInputRef}
           type="file"
-          accept=".zip,.dcm,.tar.gz,.mhd,.raw"
+          accept=".zip,.dcm,.tar.gz,.mhd,.raw,.png,.jpg,.jpeg,.bmp,.webp,.tif,.tiff"
+          multiple
           style={{ display: 'none' }}
           onChange={(e) => {
-            if (e.target.files?.[0]) {
-              onUploadFile(e.target.files[0]);
-              e.target.value = '';
+            const list = e.target.files ? Array.from(e.target.files) : [];
+            if (list.length === 1 && list[0]) {
+              onUploadFile(list[0]);
+            } else if (list.length > 1) {
+              onUploadFile(list);
             }
+            e.target.value = '';
           }}
         />
         <button

@@ -1,0 +1,2597 @@
+{
+  "case_id": "DEMO-S3-946543",
+  "series_uid": "1.3.6.1.4.1.14519.5.2.1.6279.6001.100620385482151095585000946543",
+  "split": "test",
+  "subset": "subset3",
+  "original_shape_zyx": [
+    126,
+    512,
+    512
+  ],
+  "original_spacing_zyx": [
+    2.5,
+    0.6641,
+    0.6641
+  ],
+  "origin_xyz": [
+    -153.4,
+    -170.0,
+    -325.12
+  ],
+  "preview_shape_zyx": [
+    126,
+    208,
+    208
+  ],
+  "preview_spacing_zyx": [
+    2.5,
+    1.6346,
+    1.6346
+  ],
+  "crop_offset_zyx": [
+    0,
+    0,
+    0
+  ],
+  "scale_to_original": [
+    1.0,
+    2.461538,
+    2.461538
+  ],
+  "detector_name": "heuristic_log_dog",
+  "classifier_checkpoint": "resnet3d_luna16_seed43_best.pt",
+  "mode": "fast_triage",
+  "operating_threshold": 0.5771,
+  "stage_timings_ms": {
+    "preprocessing": 129.5,
+    "detection": 2070.0,
+    "classification": 12.1
+  },
+  "findings": [],
+  "below_threshold_findings": [
+    {
+      "nodule_id": "CAND-01",
+      "detector_rank": 1,
+      "world_coords_mm": [
+        60.43,
+        -25.23,
+        -110.12
+      ],
+      "voxel_zyx": [
+        86.0,
+        218.0,
+        322.0
+      ],
+      "preview_zyx": [
+        86.0,
+        88.56,
+        130.81
+      ],
+      "slice_index": 86,
+      "bbox_zyx": [
+        81.0,
+        213.0,
+        317.0,
+        91.0,
+        223.0,
+        327.0
+      ],
+      "diameter_mm": 5.79,
+      "raw_probability": 0.1716,
+      "calibrated_probability": 0.183,
+      "sigma": 0.1885,
+      "detector_score": 0.3394,
+      "lobe": "Lingula (LUL)",
+      "preliminary_label": "PRELIMINARY \u2014 requires clinician review"
+    },
+    {
+      "nodule_id": "CAND-02",
+      "detector_rank": 2,
+      "world_coords_mm": [
+        -76.37,
+        14.61,
+        -160.12
+      ],
+      "voxel_zyx": [
+        66.0,
+        278.0,
+        116.0
+      ],
+      "preview_zyx": [
+        66.0,
+        112.94,
+        47.12
+      ],
+      "slice_index": 66,
+      "bbox_zyx": [
+        62.0,
+        274.0,
+        112.0,
+        70.0,
+        282.0,
+        120.0
+      ],
+      "diameter_mm": 4.38,
+      "raw_probability": 0.1152,
+      "calibrated_probability": 0.1294,
+      "sigma": 0.1596,
+      "detector_score": 0.3377,
+      "lobe": "Right Middle Lobe (RML)",
+      "preliminary_label": "PRELIMINARY \u2014 requires clinician review"
+    },
+    {
+      "nodule_id": "CAND-03",
+      "detector_rank": 3,
+      "world_coords_mm": [
+        56.44,
+        -7.97,
+        -82.62
+      ],
+      "voxel_zyx": [
+        97.0,
+        244.0,
+        316.0
+      ],
+      "preview_zyx": [
+        97.0,
+        99.12,
+        128.38
+      ],
+      "slice_index": 97,
+      "bbox_zyx": [
+        93.0,
+        240.0,
+        312.0,
+        101.0,
+        248.0,
+        320.0
+      ],
+      "diameter_mm": 5.23,
+      "raw_probability": 0.1492,
+      "calibrated_probability": 0.1617,
+      "sigma": 0.1781,
+      "detector_score": 0.3335,
+      "lobe": "Left Lower Lobe (LLL)",
+      "preliminary_label": "PRELIMINARY \u2014 requires clinician review"
+    },
+    {
+      "nodule_id": "CAND-04",
+      "detector_rank": 4,
+      "world_coords_mm": [
+        -72.38,
+        13.28,
+        -162.62
+      ],
+      "voxel_zyx": [
+        65.0,
+        276.0,
+        122.0
+      ],
+      "preview_zyx": [
+        65.0,
+        112.12,
+        49.56
+      ],
+      "slice_index": 65,
+      "bbox_zyx": [
+        61.0,
+        272.0,
+        118.0,
+        69.0,
+        280.0,
+        126.0
+      ],
+      "diameter_mm": 4.78,
+      "raw_probability": 0.1312,
+      "calibrated_probability": 0.1446,
+      "sigma": 0.1688,
+      "detector_score": 0.3315,
+      "lobe": "Right Middle Lobe (RML)",
+      "preliminary_label": "PRELIMINARY \u2014 requires clinician review"
+    },
+    {
+      "nodule_id": "CAND-05",
+      "detector_rank": 5,
+      "world_coords_mm": [
+        -25.9,
+        25.23,
+        -132.62
+      ],
+      "voxel_zyx": [
+        77.0,
+        294.0,
+        192.0
+      ],
+      "preview_zyx": [
+        77.0,
+        119.44,
+        78.0
+      ],
+      "slice_index": 77,
+      "bbox_zyx": [
+        72.0,
+        289.0,
+        187.0,
+        82.0,
+        299.0,
+        197.0
+      ],
+      "diameter_mm": 6.03,
+      "raw_probability": 0.1812,
+      "calibrated_probability": 0.1921,
+      "sigma": 0.1926,
+      "detector_score": 0.3314,
+      "lobe": "Right Middle Lobe (RML)",
+      "preliminary_label": "PRELIMINARY \u2014 requires clinician review"
+    },
+    {
+      "nodule_id": "CAND-06",
+      "detector_rank": 6,
+      "world_coords_mm": [
+        79.02,
+        11.95,
+        -110.12
+      ],
+      "voxel_zyx": [
+        86.0,
+        274.0,
+        350.0
+      ],
+      "preview_zyx": [
+        86.0,
+        111.31,
+        142.19
+      ],
+      "slice_index": 86,
+      "bbox_zyx": [
+        82.0,
+        270.0,
+        346.0,
+        90.0,
+        278.0,
+        354.0
+      ],
+      "diameter_mm": 3.0,
+      "raw_probability": 0.06,
+      "calibrated_probability": 0.077,
+      "sigma": 0.1187,
+      "detector_score": 0.331,
+      "lobe": "Lingula (LUL)",
+      "preliminary_label": "PRELIMINARY \u2014 requires clinician review"
+    },
+    {
+      "nodule_id": "CAND-07",
+      "detector_rank": 7,
+      "world_coords_mm": [
+        65.74,
+        26.56,
+        -120.12
+      ],
+      "voxel_zyx": [
+        82.0,
+        296.0,
+        330.0
+      ],
+      "preview_zyx": [
+        82.0,
+        120.25,
+        134.06
+      ],
+      "slice_index": 82,
+      "bbox_zyx": [
+        78.0,
+        292.0,
+        326.0,
+        86.0,
+        300.0,
+        334.0
+      ],
+      "diameter_mm": 5.13,
+      "raw_probability": 0.1452,
+      "calibrated_probability": 0.1579,
+      "sigma": 0.1762,
+      "detector_score": 0.3302,
+      "lobe": "Lingula (LUL)",
+      "preliminary_label": "PRELIMINARY \u2014 requires clinician review"
+    },
+    {
+      "nodule_id": "CAND-08",
+      "detector_rank": 8,
+      "world_coords_mm": [
+        -53.79,
+        49.14,
+        -180.12
+      ],
+      "voxel_zyx": [
+        58.0,
+        330.0,
+        150.0
+      ],
+      "preview_zyx": [
+        58.0,
+        134.06,
+        60.94
+      ],
+      "slice_index": 58,
+      "bbox_zyx": [
+        54.0,
+        326.0,
+        146.0,
+        62.0,
+        334.0,
+        154.0
+      ],
+      "diameter_mm": 5.13,
+      "raw_probability": 0.1452,
+      "calibrated_probability": 0.1579,
+      "sigma": 0.1762,
+      "detector_score": 0.3282,
+      "lobe": "Right Lower Lobe (RLL)",
+      "preliminary_label": "PRELIMINARY \u2014 requires clinician review"
+    },
+    {
+      "nodule_id": "CAND-09",
+      "detector_rank": 9,
+      "world_coords_mm": [
+        -48.48,
+        18.59,
+        -182.62
+      ],
+      "voxel_zyx": [
+        57.0,
+        284.0,
+        158.0
+      ],
+      "preview_zyx": [
+        57.0,
+        115.38,
+        64.19
+      ],
+      "slice_index": 57,
+      "bbox_zyx": [
+        53.0,
+        280.0,
+        154.0,
+        61.0,
+        288.0,
+        162.0
+      ],
+      "diameter_mm": 4.52,
+      "raw_probability": 0.1208,
+      "calibrated_probability": 0.1348,
+      "sigma": 0.1629,
+      "detector_score": 0.3253,
+      "lobe": "Right Middle Lobe (RML)",
+      "preliminary_label": "PRELIMINARY \u2014 requires clinician review"
+    },
+    {
+      "nodule_id": "CAND-10",
+      "detector_rank": 10,
+      "world_coords_mm": [
+        -65.74,
+        -3.98,
+        -182.62
+      ],
+      "voxel_zyx": [
+        57.0,
+        250.0,
+        132.0
+      ],
+      "preview_zyx": [
+        57.0,
+        101.56,
+        53.62
+      ],
+      "slice_index": 57,
+      "bbox_zyx": [
+        53.0,
+        246.0,
+        128.0,
+        61.0,
+        254.0,
+        136.0
+      ],
+      "diameter_mm": 5.23,
+      "raw_probability": 0.1492,
+      "calibrated_probability": 0.1617,
+      "sigma": 0.1781,
+      "detector_score": 0.325,
+      "lobe": "Right Middle Lobe (RML)",
+      "preliminary_label": "PRELIMINARY \u2014 requires clinician review"
+    },
+    {
+      "nodule_id": "CAND-11",
+      "detector_rank": 11,
+      "world_coords_mm": [
+        -69.73,
+        -14.61,
+        -177.62
+      ],
+      "voxel_zyx": [
+        59.0,
+        234.0,
+        126.0
+      ],
+      "preview_zyx": [
+        59.0,
+        95.06,
+        51.19
+      ],
+      "slice_index": 59,
+      "bbox_zyx": [
+        54.0,
+        229.0,
+        121.0,
+        64.0,
+        239.0,
+        131.0
+      ],
+      "diameter_mm": 5.33,
+      "raw_probability": 0.1532,
+      "calibrated_probability": 0.1655,
+      "sigma": 0.1801,
+      "detector_score": 0.325,
+      "lobe": "Right Middle Lobe (RML)",
+      "preliminary_label": "PRELIMINARY \u2014 requires clinician review"
+    },
+    {
+      "nodule_id": "CAND-12",
+      "detector_rank": 12,
+      "world_coords_mm": [
+        112.22,
+        -19.92,
+        -190.12
+      ],
+      "voxel_zyx": [
+        54.0,
+        226.0,
+        400.0
+      ],
+      "preview_zyx": [
+        54.0,
+        91.81,
+        162.5
+      ],
+      "slice_index": 54,
+      "bbox_zyx": [
+        50.0,
+        222.0,
+        396.0,
+        58.0,
+        230.0,
+        404.0
+      ],
+      "diameter_mm": 5.23,
+      "raw_probability": 0.1492,
+      "calibrated_probability": 0.1617,
+      "sigma": 0.1781,
+      "detector_score": 0.3227,
+      "lobe": "Lingula (LUL)",
+      "preliminary_label": "PRELIMINARY \u2014 requires clinician review"
+    },
+    {
+      "nodule_id": "CAND-13",
+      "detector_rank": 13,
+      "world_coords_mm": [
+        -36.53,
+        27.89,
+        -105.12
+      ],
+      "voxel_zyx": [
+        88.0,
+        298.0,
+        176.0
+      ],
+      "preview_zyx": [
+        88.0,
+        121.06,
+        71.5
+      ],
+      "slice_index": 88,
+      "bbox_zyx": [
+        83.0,
+        293.0,
+        171.0,
+        93.0,
+        303.0,
+        181.0
+      ],
+      "diameter_mm": 5.33,
+      "raw_probability": 0.1532,
+      "calibrated_probability": 0.1655,
+      "sigma": 0.1801,
+      "detector_score": 0.322,
+      "lobe": "Right Middle Lobe (RML)",
+      "preliminary_label": "PRELIMINARY \u2014 requires clinician review"
+    },
+    {
+      "nodule_id": "CAND-14",
+      "detector_rank": 14,
+      "world_coords_mm": [
+        104.26,
+        11.95,
+        -200.12
+      ],
+      "voxel_zyx": [
+        50.0,
+        274.0,
+        388.0
+      ],
+      "preview_zyx": [
+        50.0,
+        111.31,
+        157.62
+      ],
+      "slice_index": 50,
+      "bbox_zyx": [
+        46.0,
+        270.0,
+        384.0,
+        54.0,
+        278.0,
+        392.0
+      ],
+      "diameter_mm": 4.66,
+      "raw_probability": 0.1264,
+      "calibrated_probability": 0.1401,
+      "sigma": 0.1661,
+      "detector_score": 0.3187,
+      "lobe": "Lingula (LUL)",
+      "preliminary_label": "PRELIMINARY \u2014 requires clinician review"
+    },
+    {
+      "nodule_id": "CAND-15",
+      "detector_rank": 15,
+      "world_coords_mm": [
+        79.02,
+        -1.33,
+        -110.12
+      ],
+      "voxel_zyx": [
+        86.0,
+        254.0,
+        350.0
+      ],
+      "preview_zyx": [
+        86.0,
+        103.19,
+        142.19
+      ],
+      "slice_index": 86,
+      "bbox_zyx": [
+        82.0,
+        250.0,
+        346.0,
+        90.0,
+        258.0,
+        354.0
+      ],
+      "diameter_mm": 4.78,
+      "raw_probability": 0.1312,
+      "calibrated_probability": 0.1446,
+      "sigma": 0.1688,
+      "detector_score": 0.3166,
+      "lobe": "Lingula (LUL)",
+      "preliminary_label": "PRELIMINARY \u2014 requires clinician review"
+    },
+    {
+      "nodule_id": "CAND-16",
+      "detector_rank": 16,
+      "world_coords_mm": [
+        -40.51,
+        45.16,
+        -190.12
+      ],
+      "voxel_zyx": [
+        54.0,
+        324.0,
+        170.0
+      ],
+      "preview_zyx": [
+        54.0,
+        131.62,
+        69.06
+      ],
+      "slice_index": 54,
+      "bbox_zyx": [
+        50.0,
+        320.0,
+        166.0,
+        58.0,
+        328.0,
+        174.0
+      ],
+      "diameter_mm": 4.9,
+      "raw_probability": 0.136,
+      "calibrated_probability": 0.1492,
+      "sigma": 0.1714,
+      "detector_score": 0.3163,
+      "lobe": "Right Middle Lobe (RML)",
+      "preliminary_label": "PRELIMINARY \u2014 requires clinician review"
+    },
+    {
+      "nodule_id": "CAND-17",
+      "detector_rank": 17,
+      "world_coords_mm": [
+        81.68,
+        14.61,
+        -182.62
+      ],
+      "voxel_zyx": [
+        57.0,
+        278.0,
+        354.0
+      ],
+      "preview_zyx": [
+        57.0,
+        112.94,
+        143.81
+      ],
+      "slice_index": 57,
+      "bbox_zyx": [
+        52.0,
+        273.0,
+        349.0,
+        62.0,
+        283.0,
+        359.0
+      ],
+      "diameter_mm": 6.03,
+      "raw_probability": 0.1812,
+      "calibrated_probability": 0.1921,
+      "sigma": 0.1926,
+      "detector_score": 0.3112,
+      "lobe": "Lingula (LUL)",
+      "preliminary_label": "PRELIMINARY \u2014 requires clinician review"
+    },
+    {
+      "nodule_id": "CAND-18",
+      "detector_rank": 18,
+      "world_coords_mm": [
+        -57.78,
+        15.94,
+        -175.12
+      ],
+      "voxel_zyx": [
+        60.0,
+        280.0,
+        144.0
+      ],
+      "preview_zyx": [
+        60.0,
+        113.75,
+        58.5
+      ],
+      "slice_index": 60,
+      "bbox_zyx": [
+        54.0,
+        274.0,
+        138.0,
+        66.0,
+        286.0,
+        150.0
+      ],
+      "diameter_mm": 6.72,
+      "raw_probability": 0.2088,
+      "calibrated_probability": 0.2184,
+      "sigma": 0.2032,
+      "detector_score": 0.3105,
+      "lobe": "Right Middle Lobe (RML)",
+      "preliminary_label": "PRELIMINARY \u2014 requires clinician review"
+    },
+    {
+      "nodule_id": "CAND-19",
+      "detector_rank": 19,
+      "world_coords_mm": [
+        -21.92,
+        -31.88,
+        -107.62
+      ],
+      "voxel_zyx": [
+        87.0,
+        208.0,
+        198.0
+      ],
+      "preview_zyx": [
+        87.0,
+        84.5,
+        80.44
+      ],
+      "slice_index": 87,
+      "bbox_zyx": [
+        83.0,
+        204.0,
+        194.0,
+        91.0,
+        212.0,
+        202.0
+      ],
+      "diameter_mm": 3.7,
+      "raw_probability": 0.088,
+      "calibrated_probability": 0.1036,
+      "sigma": 0.1416,
+      "detector_score": 0.3095,
+      "lobe": "Right Middle Lobe (RML)",
+      "preliminary_label": "PRELIMINARY \u2014 requires clinician review"
+    },
+    {
+      "nodule_id": "CAND-20",
+      "detector_rank": 20,
+      "world_coords_mm": [
+        -52.46,
+        2.66,
+        -162.62
+      ],
+      "voxel_zyx": [
+        65.0,
+        260.0,
+        152.0
+      ],
+      "preview_zyx": [
+        65.0,
+        105.62,
+        61.75
+      ],
+      "slice_index": 65,
+      "bbox_zyx": [
+        60.0,
+        255.0,
+        147.0,
+        70.0,
+        265.0,
+        157.0
+      ],
+      "diameter_mm": 6.53,
+      "raw_probability": 0.2012,
+      "calibrated_probability": 0.2111,
+      "sigma": 0.2004,
+      "detector_score": 0.308,
+      "lobe": "Right Middle Lobe (RML)",
+      "preliminary_label": "PRELIMINARY \u2014 requires clinician review"
+    }
+  ],
+  "detector_only_candidates": [
+    {
+      "nodule_id": "CAND-21",
+      "detector_rank": 21,
+      "world_coords_mm": [
+        -33.87,
+        31.87,
+        -145.12
+      ],
+      "voxel_zyx": [
+        72.0,
+        304.0,
+        180.0
+      ],
+      "preview_zyx": [
+        72.0,
+        123.5,
+        73.12
+      ],
+      "slice_index": 72,
+      "diameter_mm": 5.95,
+      "detector_score": 0.3076,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-22",
+      "detector_rank": 22,
+      "world_coords_mm": [
+        -65.74,
+        -27.89,
+        -145.12
+      ],
+      "voxel_zyx": [
+        72.0,
+        214.0,
+        132.0
+      ],
+      "preview_zyx": [
+        72.0,
+        86.94,
+        53.62
+      ],
+      "slice_index": 72,
+      "diameter_mm": 3.0,
+      "detector_score": 0.3068,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-23",
+      "detector_rank": 23,
+      "world_coords_mm": [
+        -37.85,
+        42.5,
+        -140.12
+      ],
+      "voxel_zyx": [
+        74.0,
+        320.0,
+        174.0
+      ],
+      "preview_zyx": [
+        74.0,
+        130.0,
+        70.69
+      ],
+      "slice_index": 74,
+      "diameter_mm": 5.13,
+      "detector_score": 0.3052,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-24",
+      "detector_rank": 24,
+      "world_coords_mm": [
+        -27.23,
+        37.19,
+        -212.62
+      ],
+      "voxel_zyx": [
+        45.0,
+        312.0,
+        190.0
+      ],
+      "preview_zyx": [
+        45.0,
+        126.75,
+        77.19
+      ],
+      "slice_index": 45,
+      "diameter_mm": 5.33,
+      "detector_score": 0.3051,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-25",
+      "detector_rank": 25,
+      "world_coords_mm": [
+        -25.9,
+        13.28,
+        -112.62
+      ],
+      "voxel_zyx": [
+        85.0,
+        276.0,
+        192.0
+      ],
+      "preview_zyx": [
+        85.0,
+        112.12,
+        78.0
+      ],
+      "slice_index": 85,
+      "diameter_mm": 5.79,
+      "detector_score": 0.3049,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-26",
+      "detector_rank": 26,
+      "world_coords_mm": [
+        -23.24,
+        14.61,
+        -157.62
+      ],
+      "voxel_zyx": [
+        67.0,
+        278.0,
+        196.0
+      ],
+      "preview_zyx": [
+        67.0,
+        112.94,
+        79.62
+      ],
+      "slice_index": 67,
+      "diameter_mm": 6.84,
+      "detector_score": 0.3048,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-27",
+      "detector_rank": 27,
+      "world_coords_mm": [
+        64.41,
+        25.23,
+        -195.12
+      ],
+      "voxel_zyx": [
+        52.0,
+        294.0,
+        328.0
+      ],
+      "preview_zyx": [
+        52.0,
+        119.44,
+        133.25
+      ],
+      "slice_index": 52,
+      "diameter_mm": 6.96,
+      "detector_score": 0.3046,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-28",
+      "detector_rank": 28,
+      "world_coords_mm": [
+        -60.43,
+        2.66,
+        -107.62
+      ],
+      "voxel_zyx": [
+        87.0,
+        260.0,
+        140.0
+      ],
+      "preview_zyx": [
+        87.0,
+        105.62,
+        56.88
+      ],
+      "slice_index": 87,
+      "diameter_mm": 4.38,
+      "detector_score": 0.3045,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-29",
+      "detector_rank": 29,
+      "world_coords_mm": [
+        60.43,
+        -6.64,
+        -132.62
+      ],
+      "voxel_zyx": [
+        77.0,
+        246.0,
+        322.0
+      ],
+      "preview_zyx": [
+        77.0,
+        99.94,
+        130.81
+      ],
+      "slice_index": 77,
+      "diameter_mm": 5.02,
+      "detector_score": 0.3034,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-30",
+      "detector_rank": 30,
+      "world_coords_mm": [
+        71.05,
+        41.17,
+        -197.62
+      ],
+      "voxel_zyx": [
+        51.0,
+        318.0,
+        338.0
+      ],
+      "preview_zyx": [
+        51.0,
+        129.19,
+        137.31
+      ],
+      "slice_index": 51,
+      "diameter_mm": 6.46,
+      "detector_score": 0.3022,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-31",
+      "detector_rank": 31,
+      "world_coords_mm": [
+        64.41,
+        -19.92,
+        -120.12
+      ],
+      "voxel_zyx": [
+        82.0,
+        226.0,
+        328.0
+      ],
+      "preview_zyx": [
+        82.0,
+        91.81,
+        133.25
+      ],
+      "slice_index": 82,
+      "diameter_mm": 5.52,
+      "detector_score": 0.3007,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-32",
+      "detector_rank": 32,
+      "world_coords_mm": [
+        67.07,
+        27.89,
+        -202.62
+      ],
+      "voxel_zyx": [
+        49.0,
+        298.0,
+        332.0
+      ],
+      "preview_zyx": [
+        49.0,
+        121.06,
+        134.88
+      ],
+      "slice_index": 49,
+      "diameter_mm": 7.24,
+      "detector_score": 0.3002,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-33",
+      "detector_rank": 33,
+      "world_coords_mm": [
+        -49.81,
+        3.98,
+        -160.12
+      ],
+      "voxel_zyx": [
+        66.0,
+        262.0,
+        156.0
+      ],
+      "preview_zyx": [
+        66.0,
+        106.44,
+        63.38
+      ],
+      "slice_index": 66,
+      "diameter_mm": 6.59,
+      "detector_score": 0.2998,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-34",
+      "detector_rank": 34,
+      "world_coords_mm": [
+        65.74,
+        33.2,
+        -117.62
+      ],
+      "voxel_zyx": [
+        83.0,
+        306.0,
+        330.0
+      ],
+      "preview_zyx": [
+        83.0,
+        124.31,
+        134.06
+      ],
+      "slice_index": 83,
+      "diameter_mm": 4.52,
+      "detector_score": 0.2986,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-35",
+      "detector_rank": 35,
+      "world_coords_mm": [
+        -67.07,
+        10.62,
+        -165.12
+      ],
+      "voxel_zyx": [
+        64.0,
+        272.0,
+        130.0
+      ],
+      "preview_zyx": [
+        64.0,
+        110.5,
+        52.81
+      ],
+      "slice_index": 64,
+      "diameter_mm": 5.7,
+      "detector_score": 0.2983,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-36",
+      "detector_rank": 36,
+      "world_coords_mm": [
+        -51.13,
+        3.98,
+        -107.62
+      ],
+      "voxel_zyx": [
+        87.0,
+        262.0,
+        154.0
+      ],
+      "preview_zyx": [
+        87.0,
+        106.44,
+        62.56
+      ],
+      "slice_index": 87,
+      "diameter_mm": 5.23,
+      "detector_score": 0.2981,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-37",
+      "detector_rank": 37,
+      "world_coords_mm": [
+        64.41,
+        31.87,
+        -152.62
+      ],
+      "voxel_zyx": [
+        69.0,
+        304.0,
+        328.0
+      ],
+      "preview_zyx": [
+        69.0,
+        123.5,
+        133.25
+      ],
+      "slice_index": 69,
+      "diameter_mm": 4.78,
+      "detector_score": 0.2979,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-38",
+      "detector_rank": 38,
+      "world_coords_mm": [
+        89.65,
+        -0.0,
+        -172.62
+      ],
+      "voxel_zyx": [
+        61.0,
+        256.0,
+        366.0
+      ],
+      "preview_zyx": [
+        61.0,
+        104.0,
+        148.69
+      ],
+      "slice_index": 61,
+      "diameter_mm": 6.18,
+      "detector_score": 0.2961,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-39",
+      "detector_rank": 39,
+      "world_coords_mm": [
+        60.43,
+        3.98,
+        -95.12
+      ],
+      "voxel_zyx": [
+        92.0,
+        262.0,
+        322.0
+      ],
+      "preview_zyx": [
+        92.0,
+        106.44,
+        130.81
+      ],
+      "slice_index": 92,
+      "diameter_mm": 7.83,
+      "detector_score": 0.2961,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-40",
+      "detector_rank": 40,
+      "world_coords_mm": [
+        106.91,
+        -70.39,
+        -257.62
+      ],
+      "voxel_zyx": [
+        27.0,
+        150.0,
+        392.0
+      ],
+      "preview_zyx": [
+        27.0,
+        60.94,
+        159.25
+      ],
+      "slice_index": 27,
+      "diameter_mm": 5.79,
+      "detector_score": 0.2954,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-41",
+      "detector_rank": 41,
+      "world_coords_mm": [
+        -48.48,
+        3.98,
+        -107.62
+      ],
+      "voxel_zyx": [
+        87.0,
+        262.0,
+        158.0
+      ],
+      "preview_zyx": [
+        87.0,
+        106.44,
+        64.19
+      ],
+      "slice_index": 87,
+      "diameter_mm": 5.13,
+      "detector_score": 0.2951,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-42",
+      "detector_rank": 42,
+      "world_coords_mm": [
+        -48.48,
+        19.92,
+        -95.12
+      ],
+      "voxel_zyx": [
+        92.0,
+        286.0,
+        158.0
+      ],
+      "preview_zyx": [
+        92.0,
+        116.19,
+        64.19
+      ],
+      "slice_index": 92,
+      "diameter_mm": 4.78,
+      "detector_score": 0.2939,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-43",
+      "detector_rank": 43,
+      "world_coords_mm": [
+        61.76,
+        -17.27,
+        -112.62
+      ],
+      "voxel_zyx": [
+        85.0,
+        230.0,
+        324.0
+      ],
+      "preview_zyx": [
+        85.0,
+        93.44,
+        131.62
+      ],
+      "slice_index": 85,
+      "diameter_mm": 5.79,
+      "detector_score": 0.2932,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-44",
+      "detector_rank": 44,
+      "world_coords_mm": [
+        98.94,
+        5.31,
+        -162.62
+      ],
+      "voxel_zyx": [
+        65.0,
+        264.0,
+        380.0
+      ],
+      "preview_zyx": [
+        65.0,
+        107.25,
+        154.38
+      ],
+      "slice_index": 65,
+      "diameter_mm": 6.18,
+      "detector_score": 0.2924,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-45",
+      "detector_rank": 45,
+      "world_coords_mm": [
+        88.32,
+        14.61,
+        -187.62
+      ],
+      "voxel_zyx": [
+        55.0,
+        278.0,
+        364.0
+      ],
+      "preview_zyx": [
+        55.0,
+        112.94,
+        147.88
+      ],
+      "slice_index": 55,
+      "diameter_mm": 6.53,
+      "detector_score": 0.2916,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-46",
+      "detector_rank": 46,
+      "world_coords_mm": [
+        -44.49,
+        18.59,
+        -95.12
+      ],
+      "voxel_zyx": [
+        92.0,
+        284.0,
+        164.0
+      ],
+      "preview_zyx": [
+        92.0,
+        115.38,
+        66.62
+      ],
+      "slice_index": 92,
+      "diameter_mm": 5.02,
+      "detector_score": 0.2916,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-47",
+      "detector_rank": 47,
+      "world_coords_mm": [
+        -68.4,
+        17.27,
+        -180.12
+      ],
+      "voxel_zyx": [
+        58.0,
+        282.0,
+        128.0
+      ],
+      "preview_zyx": [
+        58.0,
+        114.56,
+        52.0
+      ],
+      "slice_index": 58,
+      "diameter_mm": 6.1,
+      "detector_score": 0.2913,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-48",
+      "detector_rank": 48,
+      "world_coords_mm": [
+        -53.79,
+        15.94,
+        -172.62
+      ],
+      "voxel_zyx": [
+        61.0,
+        280.0,
+        150.0
+      ],
+      "preview_zyx": [
+        61.0,
+        113.75,
+        60.94
+      ],
+      "slice_index": 61,
+      "diameter_mm": 6.46,
+      "detector_score": 0.2907,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-49",
+      "detector_rank": 49,
+      "world_coords_mm": [
+        -55.12,
+        -0.0,
+        -165.12
+      ],
+      "voxel_zyx": [
+        64.0,
+        256.0,
+        148.0
+      ],
+      "preview_zyx": [
+        64.0,
+        104.0,
+        60.12
+      ],
+      "slice_index": 64,
+      "diameter_mm": 7.02,
+      "detector_score": 0.2903,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-50",
+      "detector_rank": 50,
+      "world_coords_mm": [
+        -33.87,
+        46.48,
+        -222.62
+      ],
+      "voxel_zyx": [
+        41.0,
+        326.0,
+        180.0
+      ],
+      "preview_zyx": [
+        41.0,
+        132.44,
+        73.12
+      ],
+      "slice_index": 41,
+      "diameter_mm": 5.52,
+      "detector_score": 0.2898,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-51",
+      "detector_rank": 51,
+      "world_coords_mm": [
+        -61.76,
+        9.3,
+        -167.62
+      ],
+      "voxel_zyx": [
+        63.0,
+        270.0,
+        138.0
+      ],
+      "preview_zyx": [
+        63.0,
+        109.69,
+        56.06
+      ],
+      "slice_index": 63,
+      "diameter_mm": 5.52,
+      "detector_score": 0.2895,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-52",
+      "detector_rank": 52,
+      "world_coords_mm": [
+        -71.06,
+        -7.97,
+        -185.12
+      ],
+      "voxel_zyx": [
+        56.0,
+        244.0,
+        124.0
+      ],
+      "preview_zyx": [
+        56.0,
+        99.12,
+        50.38
+      ],
+      "slice_index": 56,
+      "diameter_mm": 6.1,
+      "detector_score": 0.2885,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-53",
+      "detector_rank": 53,
+      "world_coords_mm": [
+        80.35,
+        1.33,
+        -150.12
+      ],
+      "voxel_zyx": [
+        70.0,
+        258.0,
+        352.0
+      ],
+      "preview_zyx": [
+        70.0,
+        104.81,
+        143.0
+      ],
+      "slice_index": 70,
+      "diameter_mm": 6.1,
+      "detector_score": 0.2878,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-54",
+      "detector_rank": 54,
+      "world_coords_mm": [
+        -20.59,
+        17.27,
+        -110.12
+      ],
+      "voxel_zyx": [
+        86.0,
+        282.0,
+        200.0
+      ],
+      "preview_zyx": [
+        86.0,
+        114.56,
+        81.25
+      ],
+      "slice_index": 86,
+      "diameter_mm": 4.07,
+      "detector_score": 0.2875,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-55",
+      "detector_rank": 55,
+      "world_coords_mm": [
+        -29.88,
+        23.91,
+        -187.62
+      ],
+      "voxel_zyx": [
+        55.0,
+        292.0,
+        186.0
+      ],
+      "preview_zyx": [
+        55.0,
+        118.62,
+        75.56
+      ],
+      "slice_index": 55,
+      "diameter_mm": 6.53,
+      "detector_score": 0.2873,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-56",
+      "detector_rank": 56,
+      "world_coords_mm": [
+        -61.76,
+        34.53,
+        -162.62
+      ],
+      "voxel_zyx": [
+        65.0,
+        308.0,
+        138.0
+      ],
+      "preview_zyx": [
+        65.0,
+        125.12,
+        56.06
+      ],
+      "slice_index": 65,
+      "diameter_mm": 4.78,
+      "detector_score": 0.2868,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-57",
+      "detector_rank": 57,
+      "world_coords_mm": [
+        60.43,
+        25.23,
+        -142.62
+      ],
+      "voxel_zyx": [
+        73.0,
+        294.0,
+        322.0
+      ],
+      "preview_zyx": [
+        73.0,
+        119.44,
+        130.81
+      ],
+      "slice_index": 73,
+      "diameter_mm": 6.66,
+      "detector_score": 0.2849,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-58",
+      "detector_rank": 58,
+      "world_coords_mm": [
+        96.29,
+        -71.72,
+        -267.62
+      ],
+      "voxel_zyx": [
+        23.0,
+        148.0,
+        376.0
+      ],
+      "preview_zyx": [
+        23.0,
+        60.12,
+        152.75
+      ],
+      "slice_index": 23,
+      "diameter_mm": 8.8,
+      "detector_score": 0.2847,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-59",
+      "detector_rank": 59,
+      "world_coords_mm": [
+        65.74,
+        33.2,
+        -135.12
+      ],
+      "voxel_zyx": [
+        76.0,
+        306.0,
+        330.0
+      ],
+      "preview_zyx": [
+        76.0,
+        124.31,
+        134.06
+      ],
+      "slice_index": 76,
+      "diameter_mm": 6.46,
+      "detector_score": 0.2839,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-60",
+      "detector_rank": 60,
+      "world_coords_mm": [
+        -39.18,
+        45.16,
+        -137.62
+      ],
+      "voxel_zyx": [
+        75.0,
+        324.0,
+        172.0
+      ],
+      "preview_zyx": [
+        75.0,
+        131.62,
+        69.88
+      ],
+      "slice_index": 75,
+      "diameter_mm": 5.52,
+      "detector_score": 0.2829,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-61",
+      "detector_rank": 61,
+      "world_coords_mm": [
+        -24.57,
+        -11.95,
+        -152.62
+      ],
+      "voxel_zyx": [
+        69.0,
+        238.0,
+        194.0
+      ],
+      "preview_zyx": [
+        69.0,
+        96.69,
+        78.81
+      ],
+      "slice_index": 69,
+      "diameter_mm": 6.25,
+      "detector_score": 0.2827,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-62",
+      "detector_rank": 62,
+      "world_coords_mm": [
+        72.38,
+        11.95,
+        -175.12
+      ],
+      "voxel_zyx": [
+        60.0,
+        274.0,
+        340.0
+      ],
+      "preview_zyx": [
+        60.0,
+        111.31,
+        138.12
+      ],
+      "slice_index": 60,
+      "diameter_mm": 6.72,
+      "detector_score": 0.2807,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-63",
+      "detector_rank": 63,
+      "world_coords_mm": [
+        -21.92,
+        -18.59,
+        -115.12
+      ],
+      "voxel_zyx": [
+        84.0,
+        228.0,
+        198.0
+      ],
+      "preview_zyx": [
+        84.0,
+        92.62,
+        80.44
+      ],
+      "slice_index": 84,
+      "diameter_mm": 5.7,
+      "detector_score": 0.2774,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-64",
+      "detector_rank": 64,
+      "world_coords_mm": [
+        19.26,
+        13.28,
+        -97.62
+      ],
+      "voxel_zyx": [
+        91.0,
+        276.0,
+        260.0
+      ],
+      "preview_zyx": [
+        91.0,
+        112.12,
+        105.62
+      ],
+      "slice_index": 91,
+      "diameter_mm": 7.88,
+      "detector_score": 0.2764,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-65",
+      "detector_rank": 65,
+      "world_coords_mm": [
+        -33.87,
+        17.27,
+        -177.62
+      ],
+      "voxel_zyx": [
+        59.0,
+        282.0,
+        180.0
+      ],
+      "preview_zyx": [
+        59.0,
+        114.56,
+        73.12
+      ],
+      "slice_index": 59,
+      "diameter_mm": 6.72,
+      "detector_score": 0.276,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-66",
+      "detector_rank": 66,
+      "world_coords_mm": [
+        101.6,
+        11.95,
+        -197.62
+      ],
+      "voxel_zyx": [
+        51.0,
+        274.0,
+        384.0
+      ],
+      "preview_zyx": [
+        51.0,
+        111.31,
+        156.0
+      ],
+      "slice_index": 51,
+      "diameter_mm": 5.13,
+      "detector_score": 0.2756,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-67",
+      "detector_rank": 67,
+      "world_coords_mm": [
+        -33.87,
+        10.62,
+        -170.12
+      ],
+      "voxel_zyx": [
+        62.0,
+        272.0,
+        180.0
+      ],
+      "preview_zyx": [
+        62.0,
+        110.5,
+        73.12
+      ],
+      "slice_index": 62,
+      "diameter_mm": 6.25,
+      "detector_score": 0.2755,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-68",
+      "detector_rank": 68,
+      "world_coords_mm": [
+        63.08,
+        35.86,
+        -130.12
+      ],
+      "voxel_zyx": [
+        78.0,
+        310.0,
+        326.0
+      ],
+      "preview_zyx": [
+        78.0,
+        125.94,
+        132.44
+      ],
+      "slice_index": 78,
+      "diameter_mm": 6.59,
+      "detector_score": 0.275,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-69",
+      "detector_rank": 69,
+      "world_coords_mm": [
+        86.99,
+        -33.2,
+        -137.62
+      ],
+      "voxel_zyx": [
+        75.0,
+        206.0,
+        362.0
+      ],
+      "preview_zyx": [
+        75.0,
+        83.69,
+        147.06
+      ],
+      "slice_index": 75,
+      "diameter_mm": 5.61,
+      "detector_score": 0.2742,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-70",
+      "detector_rank": 70,
+      "world_coords_mm": [
+        98.94,
+        -10.63,
+        -180.12
+      ],
+      "voxel_zyx": [
+        58.0,
+        240.0,
+        380.0
+      ],
+      "preview_zyx": [
+        58.0,
+        97.5,
+        154.38
+      ],
+      "slice_index": 58,
+      "diameter_mm": 5.43,
+      "detector_score": 0.274,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-71",
+      "detector_rank": 71,
+      "world_coords_mm": [
+        86.99,
+        2.66,
+        -170.12
+      ],
+      "voxel_zyx": [
+        62.0,
+        260.0,
+        362.0
+      ],
+      "preview_zyx": [
+        62.0,
+        105.62,
+        147.06
+      ],
+      "slice_index": 62,
+      "diameter_mm": 6.72,
+      "detector_score": 0.2736,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-72",
+      "detector_rank": 72,
+      "world_coords_mm": [
+        -35.2,
+        35.86,
+        -142.62
+      ],
+      "voxel_zyx": [
+        73.0,
+        310.0,
+        178.0
+      ],
+      "preview_zyx": [
+        73.0,
+        125.94,
+        72.31
+      ],
+      "slice_index": 73,
+      "diameter_mm": 5.23,
+      "detector_score": 0.2734,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-73",
+      "detector_rank": 73,
+      "world_coords_mm": [
+        -55.12,
+        39.84,
+        -207.62
+      ],
+      "voxel_zyx": [
+        47.0,
+        316.0,
+        148.0
+      ],
+      "preview_zyx": [
+        47.0,
+        128.38,
+        60.12
+      ],
+      "slice_index": 47,
+      "diameter_mm": 4.9,
+      "detector_score": 0.2732,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-74",
+      "detector_rank": 74,
+      "world_coords_mm": [
+        -45.82,
+        33.2,
+        -180.12
+      ],
+      "voxel_zyx": [
+        58.0,
+        306.0,
+        162.0
+      ],
+      "preview_zyx": [
+        58.0,
+        124.31,
+        65.81
+      ],
+      "slice_index": 58,
+      "diameter_mm": 5.79,
+      "detector_score": 0.273,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-75",
+      "detector_rank": 75,
+      "world_coords_mm": [
+        -36.53,
+        26.56,
+        -135.12
+      ],
+      "voxel_zyx": [
+        76.0,
+        296.0,
+        176.0
+      ],
+      "preview_zyx": [
+        76.0,
+        120.25,
+        71.5
+      ],
+      "slice_index": 76,
+      "diameter_mm": 5.23,
+      "detector_score": 0.2729,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-76",
+      "detector_rank": 76,
+      "world_coords_mm": [
+        -68.4,
+        49.14,
+        -220.12
+      ],
+      "voxel_zyx": [
+        42.0,
+        330.0,
+        128.0
+      ],
+      "preview_zyx": [
+        42.0,
+        134.06,
+        52.0
+      ],
+      "slice_index": 42,
+      "diameter_mm": 4.78,
+      "detector_score": 0.2724,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-77",
+      "detector_rank": 77,
+      "world_coords_mm": [
+        100.27,
+        -3.98,
+        -112.62
+      ],
+      "voxel_zyx": [
+        85.0,
+        250.0,
+        382.0
+      ],
+      "preview_zyx": [
+        85.0,
+        101.56,
+        155.19
+      ],
+      "slice_index": 85,
+      "diameter_mm": 4.9,
+      "detector_score": 0.2723,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-78",
+      "detector_rank": 78,
+      "world_coords_mm": [
+        68.4,
+        22.58,
+        -127.62
+      ],
+      "voxel_zyx": [
+        79.0,
+        290.0,
+        334.0
+      ],
+      "preview_zyx": [
+        79.0,
+        117.81,
+        135.69
+      ],
+      "slice_index": 79,
+      "diameter_mm": 6.72,
+      "detector_score": 0.2719,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-79",
+      "detector_rank": 79,
+      "world_coords_mm": [
+        -45.82,
+        5.31,
+        -157.62
+      ],
+      "voxel_zyx": [
+        67.0,
+        264.0,
+        162.0
+      ],
+      "preview_zyx": [
+        67.0,
+        107.25,
+        65.81
+      ],
+      "slice_index": 67,
+      "diameter_mm": 6.9,
+      "detector_score": 0.2718,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-80",
+      "detector_rank": 80,
+      "world_coords_mm": [
+        60.43,
+        1.33,
+        -92.62
+      ],
+      "voxel_zyx": [
+        93.0,
+        258.0,
+        322.0
+      ],
+      "preview_zyx": [
+        93.0,
+        104.81,
+        130.81
+      ],
+      "slice_index": 93,
+      "diameter_mm": 6.72,
+      "detector_score": 0.2709,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-81",
+      "detector_rank": 81,
+      "world_coords_mm": [
+        63.08,
+        15.94,
+        -182.62
+      ],
+      "voxel_zyx": [
+        57.0,
+        280.0,
+        326.0
+      ],
+      "preview_zyx": [
+        57.0,
+        113.75,
+        132.44
+      ],
+      "slice_index": 57,
+      "diameter_mm": 7.59,
+      "detector_score": 0.2706,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-82",
+      "detector_rank": 82,
+      "world_coords_mm": [
+        60.43,
+        18.59,
+        -145.12
+      ],
+      "voxel_zyx": [
+        72.0,
+        284.0,
+        322.0
+      ],
+      "preview_zyx": [
+        72.0,
+        115.38,
+        130.81
+      ],
+      "slice_index": 72,
+      "diameter_mm": 7.55,
+      "detector_score": 0.27,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-83",
+      "detector_rank": 83,
+      "world_coords_mm": [
+        -24.57,
+        -7.97,
+        -112.62
+      ],
+      "voxel_zyx": [
+        85.0,
+        244.0,
+        194.0
+      ],
+      "preview_zyx": [
+        85.0,
+        99.12,
+        78.81
+      ],
+      "slice_index": 85,
+      "diameter_mm": 5.95,
+      "detector_score": 0.2699,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-84",
+      "detector_rank": 84,
+      "world_coords_mm": [
+        89.65,
+        25.23,
+        -182.62
+      ],
+      "voxel_zyx": [
+        57.0,
+        294.0,
+        366.0
+      ],
+      "preview_zyx": [
+        57.0,
+        119.44,
+        148.69
+      ],
+      "slice_index": 57,
+      "diameter_mm": 5.23,
+      "detector_score": 0.2692,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-85",
+      "detector_rank": 85,
+      "world_coords_mm": [
+        59.1,
+        34.53,
+        -195.12
+      ],
+      "voxel_zyx": [
+        52.0,
+        308.0,
+        320.0
+      ],
+      "preview_zyx": [
+        52.0,
+        125.12,
+        130.0
+      ],
+      "slice_index": 52,
+      "diameter_mm": 4.78,
+      "detector_score": 0.2688,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-86",
+      "detector_rank": 86,
+      "world_coords_mm": [
+        -37.85,
+        7.97,
+        -172.62
+      ],
+      "voxel_zyx": [
+        61.0,
+        268.0,
+        174.0
+      ],
+      "preview_zyx": [
+        61.0,
+        108.88,
+        70.69
+      ],
+      "slice_index": 61,
+      "diameter_mm": 6.25,
+      "detector_score": 0.2686,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-87",
+      "detector_rank": 87,
+      "world_coords_mm": [
+        43.16,
+        -30.55,
+        -97.62
+      ],
+      "voxel_zyx": [
+        91.0,
+        210.0,
+        296.0
+      ],
+      "preview_zyx": [
+        91.0,
+        85.31,
+        120.25
+      ],
+      "slice_index": 91,
+      "diameter_mm": 3.89,
+      "detector_score": 0.2677,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-88",
+      "detector_rank": 88,
+      "world_coords_mm": [
+        -24.57,
+        -18.59,
+        -117.62
+      ],
+      "voxel_zyx": [
+        83.0,
+        228.0,
+        194.0
+      ],
+      "preview_zyx": [
+        83.0,
+        92.62,
+        78.81
+      ],
+      "slice_index": 83,
+      "diameter_mm": 5.61,
+      "detector_score": 0.2674,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-89",
+      "detector_rank": 89,
+      "world_coords_mm": [
+        75.04,
+        -10.63,
+        -110.12
+      ],
+      "voxel_zyx": [
+        86.0,
+        240.0,
+        344.0
+      ],
+      "preview_zyx": [
+        86.0,
+        97.5,
+        139.75
+      ],
+      "slice_index": 86,
+      "diameter_mm": 4.52,
+      "detector_score": 0.2673,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-90",
+      "detector_rank": 90,
+      "world_coords_mm": [
+        -29.88,
+        -15.94,
+        -152.62
+      ],
+      "voxel_zyx": [
+        69.0,
+        232.0,
+        186.0
+      ],
+      "preview_zyx": [
+        69.0,
+        94.25,
+        75.56
+      ],
+      "slice_index": 69,
+      "diameter_mm": 6.72,
+      "detector_score": 0.2672,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-91",
+      "detector_rank": 91,
+      "world_coords_mm": [
+        69.72,
+        30.55,
+        -205.12
+      ],
+      "voxel_zyx": [
+        48.0,
+        302.0,
+        336.0
+      ],
+      "preview_zyx": [
+        48.0,
+        122.69,
+        136.5
+      ],
+      "slice_index": 48,
+      "diameter_mm": 6.1,
+      "detector_score": 0.2666,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-92",
+      "detector_rank": 92,
+      "world_coords_mm": [
+        -24.57,
+        22.58,
+        -95.12
+      ],
+      "voxel_zyx": [
+        92.0,
+        290.0,
+        194.0
+      ],
+      "preview_zyx": [
+        92.0,
+        117.81,
+        78.81
+      ],
+      "slice_index": 92,
+      "diameter_mm": 4.9,
+      "detector_score": 0.2665,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-93",
+      "detector_rank": 93,
+      "world_coords_mm": [
+        83.01,
+        -0.0,
+        -152.62
+      ],
+      "voxel_zyx": [
+        69.0,
+        256.0,
+        356.0
+      ],
+      "preview_zyx": [
+        69.0,
+        104.0,
+        144.62
+      ],
+      "slice_index": 69,
+      "diameter_mm": 5.43,
+      "detector_score": 0.2663,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-94",
+      "detector_rank": 94,
+      "world_coords_mm": [
+        -21.92,
+        -79.69,
+        -315.12
+      ],
+      "voxel_zyx": [
+        4.0,
+        136.0,
+        198.0
+      ],
+      "preview_zyx": [
+        4.0,
+        55.25,
+        80.44
+      ],
+      "slice_index": 4,
+      "diameter_mm": 7.64,
+      "detector_score": 0.2658,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-95",
+      "detector_rank": 95,
+      "world_coords_mm": [
+        85.66,
+        11.95,
+        -165.12
+      ],
+      "voxel_zyx": [
+        64.0,
+        274.0,
+        360.0
+      ],
+      "preview_zyx": [
+        64.0,
+        111.31,
+        146.25
+      ],
+      "slice_index": 64,
+      "diameter_mm": 5.95,
+      "detector_score": 0.2648,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-96",
+      "detector_rank": 96,
+      "world_coords_mm": [
+        55.12,
+        -11.95,
+        -107.62
+      ],
+      "voxel_zyx": [
+        87.0,
+        238.0,
+        314.0
+      ],
+      "preview_zyx": [
+        87.0,
+        96.69,
+        127.56
+      ],
+      "slice_index": 87,
+      "diameter_mm": 6.18,
+      "detector_score": 0.2648,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-97",
+      "detector_rank": 97,
+      "world_coords_mm": [
+        84.33,
+        3.98,
+        -170.12
+      ],
+      "voxel_zyx": [
+        62.0,
+        262.0,
+        358.0
+      ],
+      "preview_zyx": [
+        62.0,
+        106.44,
+        145.44
+      ],
+      "slice_index": 62,
+      "diameter_mm": 6.78,
+      "detector_score": 0.2647,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-98",
+      "detector_rank": 98,
+      "world_coords_mm": [
+        71.05,
+        -30.55,
+        -125.12
+      ],
+      "voxel_zyx": [
+        80.0,
+        210.0,
+        338.0
+      ],
+      "preview_zyx": [
+        80.0,
+        85.31,
+        137.31
+      ],
+      "slice_index": 80,
+      "diameter_mm": 5.43,
+      "detector_score": 0.2637,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-99",
+      "detector_rank": 99,
+      "world_coords_mm": [
+        96.29,
+        3.98,
+        -165.12
+      ],
+      "voxel_zyx": [
+        64.0,
+        262.0,
+        376.0
+      ],
+      "preview_zyx": [
+        64.0,
+        106.44,
+        152.75
+      ],
+      "slice_index": 64,
+      "diameter_mm": 5.33,
+      "detector_score": 0.2626,
+      "calibrated_probability": null
+    },
+    {
+      "nodule_id": "CAND-100",
+      "detector_rank": 100,
+      "world_coords_mm": [
+        -25.9,
+        33.2,
+        -210.12
+      ],
+      "voxel_zyx": [
+        46.0,
+        306.0,
+        192.0
+      ],
+      "preview_zyx": [
+        46.0,
+        124.31,
+        78.0
+      ],
+      "slice_index": 46,
+      "diameter_mm": 6.59,
+      "detector_score": 0.2615,
+      "calibrated_probability": null
+    }
+  ],
+  "reference_annotations": [],
+  "disclaimer": "Research prototype - not a medical device - not for clinical decisions."
+}

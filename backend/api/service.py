@@ -1374,8 +1374,8 @@ def export_fhir_diagnostic_report(study_id: str):
     study = STUDY_STORE[study_id]
     nodules = study.get("nodules", [])
     report = study.get("report") or {}
-    verdict = report.get("primary_verdict") or ("MALIGNANT" if nodules and nodules[0].get("raw_probability", 0) > 0.5 else "BENIGN")
-    prob = report.get("calibrated_probability") or (nodules[0].get("raw_probability", 0.15) if nodules else 0.05)
+    verdict = report.get("primary_verdict") or ("MALIGNANT" if nodules and (nodules[0].get("raw_probability") or 0) > 0.5 else "BENIGN")
+    prob = report.get("calibrated_probability") or ((nodules[0].get("raw_probability") or 0.15) if nodules else 0.05)
     lung_rads = report.get("lung_rads") or ("Lung-RADS 4A" if verdict == "MALIGNANT" else "Lung-RADS 2")
     return FhirHospitalBridge.create_diagnostic_report_fhir(
         study_id=study_id,
@@ -1703,13 +1703,20 @@ def list_nodules(study_id: str):
     tier = study.get("data_tier", default_tier)
     for n in study.get("nodules", []):
         cz, cy, cx = (n.get("center_zyx") or [0, 0, 0])[:3]
-        st_mm = float(study.get("slice_thickness", 1.25))
-        px_sp = study.get("pixel_spacing", [0.703, 0.703])
-        centroid_mm = n.get("centroid_mm") or [
-            round(float(cx) * float(px_sp[1] if len(px_sp) > 1 else px_sp[0]), 2),
-            round(float(cy) * float(px_sp[0]), 2),
-            round(float(cz) * st_mm, 2),
-        ]
+        st_raw = study.get("slice_thickness")
+        px_sp = study.get("pixel_spacing")
+        centroid_mm = n.get("centroid_mm")
+        if (
+            centroid_mm is None
+            and isinstance(st_raw, (int, float))
+            and isinstance(px_sp, (list, tuple))
+            and len(px_sp) > 0
+        ):
+            centroid_mm = [
+                round(float(cx) * float(px_sp[1] if len(px_sp) > 1 else px_sp[0]), 2),
+                round(float(cy) * float(px_sp[0]), 2),
+                round(float(cz) * float(st_raw), 2),
+            ]
         safe_nodules.append({
             "nodule_id": n["nodule_id"],
             "study_id": study_id,
@@ -1762,8 +1769,8 @@ def _compute_nodule_region_grow(
     study_id_val = target_study["study_id"]
     center = target_nodule.get("center_zyx") or [0, 0, 0]
     cz, cy, cx = int(round(center[0])), int(round(center[1])), int(round(center[2]))
-    st_mm = float(target_study.get("slice_thickness", 1.25))
-    px_sp = target_study.get("pixel_spacing", [0.703, 0.703])
+    st_mm = float(target_study.get("slice_thickness") or 1.25)
+    px_sp = target_study.get("pixel_spacing") or [0.703, 0.703]
     spacing_zyx = (st_mm, float(px_sp[0]), float(px_sp[1] if len(px_sp) > 1 else px_sp[0]))
 
     vol_arr: Optional[np.ndarray] = None
@@ -2924,7 +2931,8 @@ async def analyze_with_ai(
 
 MAX_DETECT_ARCHIVE_BYTES = 500 * 1024 * 1024  # 500 MB
 MAX_DETECT_FILE_COUNT = 500
-ALLOWED_DETECT_EXTENSIONS = {".zip", ".dcm", ".mhd", ".raw", ".zraw", ""}
+IMAGE_UPLOAD_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tif", ".tiff"}
+ALLOWED_DETECT_EXTENSIONS = {".zip", ".dcm", ".mhd", ".raw", ".zraw", ""} | IMAGE_UPLOAD_EXTENSIONS
 
 
 @app.post("/api/v2/detect-nodules", tags=["Detection"])
@@ -3003,10 +3011,10 @@ async def detect_nodules_v2(
                             raise HTTPException(status_code=400, detail="Malformed archive contains illegal path traversal.")
                         if not member.is_dir():
                             m_ext = Path(member.filename).suffix.lower()
-                            if m_ext not in {".dcm", ".mhd", ".raw", ".zraw", ""}:
+                            if m_ext not in (ALLOWED_DETECT_EXTENSIONS - {".zip"}):
                                 raise HTTPException(
                                     status_code=400,
-                                    detail=f"Unsupported file type '{m_ext}' inside archive; only DICOM (.dcm) and MetaImage (.mhd/.raw) files are accepted."
+                                    detail=f"Unsupported file type '{m_ext}' inside archive; only DICOM (.dcm), MetaImage (.mhd/.raw), and image (.png/.jpg/.jpeg/.bmp/.webp/.tif) files are accepted."
                                 )
                             target_path.parent.mkdir(parents=True, exist_ok=True)
                             with zf.open(member) as src, open(target_path, "wb") as dst:
@@ -3023,13 +3031,8 @@ async def detect_nodules_v2(
         if total_bytes == 0:
             raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
-        img_files = [f for f in temp_dir.rglob("*") if f.is_file() and f.suffix.lower() in [".png", ".jpg", ".jpeg", ".tif", ".tiff"]]
+        img_files = sorted([f for f in temp_dir.rglob("*") if f.is_file() and f.suffix.lower() in IMAGE_UPLOAD_EXTENSIONS])
         mhd_files = sorted([f for f in temp_dir.rglob("*.mhd") if f.is_file()])
-        if img_files and not mhd_files:
-            raise HTTPException(
-                status_code=400,
-                detail="Uncalibrated 2D image formats (PNG/JPEG/TIFF) are not accepted. Please upload calibrated DICOM (.dcm) or MetaImage (.mhd/.raw) CT series."
-            )
 
         study_id = f"CASE-{uuid.uuid4().hex[:8].upper()}"
         series_instance_uid = f"SERIES-{study_id}"
@@ -3080,6 +3083,60 @@ async def detect_nodules_v2(
                 volume_hu=vol_hu,
                 spacing_mm=spacing_zyx,
                 patient_id=mhd_path.stem,
+                is_synthetic=False,
+            )
+            volume_manager.register_volume(study_id, vol_obj)
+        elif img_files:
+            from PIL import Image
+            img_slices: List[np.ndarray] = []
+            target_wh: Optional[Tuple[int, int]] = None
+            for img_p in img_files:
+                try:
+                    with Image.open(img_p) as im:
+                        gray = im.convert("L")
+                        if target_wh is None:
+                            target_wh = (gray.width, gray.height)
+                        elif (gray.width, gray.height) != target_wh:
+                            gray = gray.resize(target_wh, Image.Resampling.BILINEAR)
+                        arr_u8 = np.asarray(gray, dtype=np.float32)
+                        # Map [0..255] grayscale linearly to CT lung/soft-tissue window [-1024, +400] HU
+                        img_slices.append((arr_u8 / 255.0) * 1424.0 - 1024.0)
+                except Exception as exc:
+                    raise HTTPException(status_code=400, detail=f"Unreadable image file '{img_p.name}': {exc}")
+
+            if not img_slices:
+                raise HTTPException(status_code=400, detail="No readable image slices found in upload.")
+
+            vol_hu = np.stack(img_slices, axis=0)
+            persisted_dir = Path("data/uploads") / study_id
+            persisted_dir.mkdir(parents=True, exist_ok=True)
+            for img_p in img_files:
+                shutil.copy2(img_p, persisted_dir / img_p.name)
+
+            STUDY_STORE[study_id] = {
+                "study_id": study_id,
+                "patient_id": f"ANON-{study_id[-6:]}",
+                "series_id": series_instance_uid,
+                "series_description": "Uploaded Image Series (uncalibrated)",
+                "modality": "CT",
+                "slice_count": int(vol_hu.shape[0]),
+                "pixel_spacing": None,
+                "slice_thickness": None,
+                "qc_status": "WARNING",
+                "qc_findings": [
+                    f"Image stack ingested ({vol_hu.shape[0]} slice(s), {vol_hu.shape[1]}x{vol_hu.shape[2]} px)",
+                    "Uncalibrated grayscale mapped to nominal [-1024, +400] HU range.",
+                ],
+                "deidentification_audit": {"stage_status": "PASS", "phi_tags_cleared_count": 0},
+                "is_synthetic": False,
+                "data_tier": "CLINICAL_INTAKE",
+                "nodules": [],
+            }
+            vol_obj = StudyVolume(
+                study_id=study_id,
+                volume_hu=vol_hu,
+                spacing_mm=spacing_zyx,
+                patient_id=f"ANON-{study_id[-6:]}",
                 is_synthetic=False,
             )
             volume_manager.register_volume(study_id, vol_obj)

@@ -408,3 +408,59 @@ export function deriveAnatomicalLobeFromZyx(
     return { lobe: 'Left Lower Lobe (LLL)', confidence: 'CONFIRMED' };
   }
 }
+
+export function extractPreviewSliceRGBA(
+  volumeBytes: Uint8Array,
+  shapeZyx: [number, number, number],
+  plane: ViewingPlane,
+  sliceIndex: number,
+): { width: number; height: number; rgba: Uint8ClampedArray } {
+  const [D, H, W] = shapeZyx;
+  if (plane === 'axial') {
+    const z = Math.max(0, Math.min(D - 1, Math.round(sliceIndex)));
+    const rgba = new Uint8ClampedArray(W * H * 4);
+    const zOff = z * H * W;
+    for (let i = 0; i < H * W; i++) {
+      const v = volumeBytes[zOff + i];
+      const o = i * 4;
+      rgba[o] = v;
+      rgba[o + 1] = v;
+      rgba[o + 2] = v;
+      rgba[o + 3] = 255;
+    }
+    return { width: W, height: H, rgba };
+  }
+  if (plane === 'coronal') {
+    const y = Math.max(0, Math.min(H - 1, Math.round(sliceIndex)));
+    const rgba = new Uint8ClampedArray(W * D * 4);
+    for (let z = 0; z < D; z++) {
+      const rowOff = (D - 1 - z) * W;
+      const srcOff = z * H * W + y * W;
+      for (let x = 0; x < W; x++) {
+        const v = volumeBytes[srcOff + x];
+        const o = (rowOff + x) * 4;
+        rgba[o] = v;
+        rgba[o + 1] = v;
+        rgba[o + 2] = v;
+        rgba[o + 3] = 255;
+      }
+    }
+    return { width: W, height: D, rgba };
+  }
+  // sagittal
+  const x = Math.max(0, Math.min(W - 1, Math.round(sliceIndex)));
+  const rgba = new Uint8ClampedArray(H * D * 4);
+  for (let z = 0; z < D; z++) {
+    const rowOff = (D - 1 - z) * H;
+    const zOff = z * H * W;
+    for (let y = 0; y < H; y++) {
+      const v = volumeBytes[zOff + y * W + x];
+      const o = (rowOff + y) * 4;
+      rgba[o] = v;
+      rgba[o + 1] = v;
+      rgba[o + 2] = v;
+      rgba[o + 3] = 255;
+    }
+  }
+  return { width: H, height: D, rgba };
+}

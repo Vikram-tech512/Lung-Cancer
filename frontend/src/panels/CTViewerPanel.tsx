@@ -1252,7 +1252,7 @@ export const CTViewerPanel: React.FC<CTViewerPanelProps> = ({
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', fontSize: '10px', color: '#94a3b8', background: '#070b12', padding: '4px 6px', borderRadius: '3px' }}>
                       <div>World: ({wx.toFixed(1)}, {wy.toFixed(1)}, {wz.toFixed(1)}) mm</div>
                       <div>Voxel: [Z:{Math.round(cz)}, Y:{Math.round(cy)}, X:{Math.round(cx)}] · Box: Ø{finding.diameter_mm.toFixed(1)}mm</div>
-                      <div>Calibrated Prob: {(prob * 100).toFixed(1)}% (T=1.17) · Epistemic σ: {sigmaVal.toFixed(3)}</div>
+                      <div>Calibrated Prob: {(prob * 100).toFixed(1)}% (T=1.17) · Epistemic σ: {sigmaVal !== null ? sigmaVal.toFixed(3) : 'N/A'}</div>
                     </div>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '10px' }}>

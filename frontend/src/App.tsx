@@ -17,7 +17,6 @@ import { ContentTab, OverlayTab, PlaneTab, WorkstationTabs } from './components/
 import { ResultsAndFindingsColumn } from './components/ResultsAndFindingsColumn';
 import { ViewerAndSchematicColumn } from './components/ViewerAndSchematicColumn';
 import { MetricsAndFindingsColumn } from './components/MetricsAndFindingsColumn';
-import { FROZEN_OPERATING_THRESHOLD } from './components/ui/NotchedCard';
 import { getFindingSlicesAllPlanes, resolveWorkstationShortcut, WorkstationFinding } from './utils/workstationHelpers';
 
 import {
@@ -26,6 +25,8 @@ import {
   ApiTelemetrySnapshot,
   checkBackendHealth,
   DemoBundleResponse,
+  DemoCaseIndexEntry,
+  DemoCaseMeta,
   fetchCasesList,
   fetchDemoBundle,
   fetchStudyDicomTags,
@@ -34,12 +35,15 @@ import {
   getApiHeaders,
   getStoredApiKey,
   getStoredBackendUrl,
+  loadDemoCaseMeta,
+  loadDemoCasesIndex,
   LungHuHistogramsResponse,
   parseJsonResponse,
   setStoredApiKey,
   setStoredBackendUrl,
   subscribeApiTelemetry,
   trackedFetch,
+  validateBackendUrl,
 } from './services/api';
 
 type ExtendedView =
@@ -66,6 +70,11 @@ export const App: React.FC = () => {
   const [showBackendSettings, setShowBackendSettings] = useState<boolean>(false);
   const [customUrlInput, setCustomUrlInput] = useState<string>(getStoredBackendUrl());
   const [apiKeyInput, setApiKeyInput] = useState<string>(getStoredApiKey());
+  const [backendUrlError, setBackendUrlError] = useState<string | null>(null);
+
+  const [offlineDemoCases, setOfflineDemoCases] = useState<DemoCaseIndexEntry[]>([]);
+  const [offlineDemoMeta, setOfflineDemoMeta] = useState<DemoCaseMeta | null>(null);
+  const [offlineOperatingThreshold, setOfflineOperatingThreshold] = useState<number | null>(null);
 
   const [libraryScans, setLibraryScans] = useState<LibraryScanOption[]>([]);
   const [selectedScanIdx, setSelectedScanIdx] = useState<number>(0);
@@ -86,7 +95,7 @@ export const App: React.FC = () => {
   const [lungHistograms, setLungHistograms] = useState<LungHuHistogramsResponse | null>(null);
   const [demoBundle, setDemoBundle] = useState<DemoBundleResponse | null>(null);
   const [volumeShape, setVolumeShape] = useState<[number, number, number]>([184, 512, 512]);
-  const [spacingZyx, setSpacingZyx] = useState<[number, number, number]>([1.25, 0.703, 0.703]);
+  const [spacingZyx, setSpacingZyx] = useState<[number, number, number] | null>(null);
   const [planeSlices, setPlaneSlices] = useState<Record<PlaneTab, number>>({
     Axial: 0,
     Coronal: 256,
@@ -218,13 +227,109 @@ export const App: React.FC = () => {
       .catch(() => {});
   }, [backendReady]);
 
+  // Offline demo fallback when backend is unreachable
+  useEffect(() => {
+    if (backendReady !== false) return;
+    let alive = true;
+    loadDemoCasesIndex()
+      .then((idx) => {
+        if (!alive) return;
+        const cases = Array.isArray(idx.cases) ? idx.cases : [];
+        setOfflineDemoCases(cases);
+        if (typeof idx.operating_threshold === 'number' && Number.isFinite(idx.operating_threshold)) {
+          setOfflineOperatingThreshold(idx.operating_threshold);
+        }
+        if (cases.length > 0) {
+          setLibraryScans(
+            cases.map((c) => ({
+              filename: c.case_id,
+              split: 'offline-demo',
+              study_id: c.case_id,
+            })),
+          );
+          if (!currentStudyId) {
+            setSelectedScanIdx(0);
+            setCurrentStudyId(cases[0].case_id);
+            setIntakeStatus('Offline demo: precomputed on held-out scans');
+          }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [backendReady]);
+
   // Load real study nodules, allowlisted DICOM tags, and lung HU histograms when active study changes
   useEffect(() => {
     let alive = true;
+    if (backendReady === false && currentStudyId) {
+      const match = offlineDemoCases.find((c) => c.case_id === currentStudyId);
+      if (match) {
+        setStudyLoading(true);
+        loadDemoCaseMeta(match.meta_url)
+          .then((meta) => {
+            if (!alive) return;
+            setOfflineDemoMeta(meta);
+            if (typeof meta.operating_threshold === 'number' && Number.isFinite(meta.operating_threshold)) {
+              setOfflineOperatingThreshold(meta.operating_threshold);
+            }
+            const demoFindings: WorkstationFinding[] = (meta.findings || []).map((f: any, idx: number) => ({
+              nodule_id: f.nodule_id || f.id || `DEMO-CAND-${idx + 1}`,
+              center_zyx: f.center_zyx || f.preview_zyx || [0, 0, 0],
+              diameter_mm: f.diameter_mm,
+              volume_mm3: f.volume_mm3,
+              calibrated_probability: f.calibrated_probability ?? f.probability ?? f.raw_probability,
+              raw_probability: f.raw_probability ?? f.probability,
+              uncertainty_tier: f.uncertainty_tier,
+              mc_std: f.mc_std,
+              lobe: f.lobe || 'Unavailable',
+              detector_backend: meta.detector_name,
+              pipeline_mode: meta.mode || 'fast_triage',
+            }));
+            setFindings(demoFindings);
+            setVolumeShape(meta.preview_shape_zyx);
+            setSpacingZyx(meta.preview_spacing_zyx);
+            setDicomTags({
+              study_id: meta.case_id,
+              modality: 'CT',
+              series_description: meta.series_uid,
+              voxel_spacing: {
+                slice_thickness_mm: meta.preview_spacing_zyx[0],
+                pixel_spacing_mm: [meta.preview_spacing_zyx[1], meta.preview_spacing_zyx[2]],
+              },
+            });
+            setLungHistograms(null);
+            if (demoFindings.length > 0) {
+              setCurrentNoduleId(demoFindings[0].nodule_id);
+              setPlaneSlices(getFindingSlicesAllPlanes(demoFindings[0].center_zyx));
+            } else {
+              setCurrentNoduleId('');
+              setPlaneSlices({
+                Axial: Math.floor(meta.preview_shape_zyx[0] / 2),
+                Coronal: Math.floor(meta.preview_shape_zyx[1] / 2),
+                Sagittal: Math.floor(meta.preview_shape_zyx[2] / 2),
+              });
+            }
+          })
+          .catch(() => {
+            if (alive) setOfflineDemoMeta(null);
+          })
+          .finally(() => {
+            if (alive) setStudyLoading(false);
+          });
+        return () => {
+          alive = false;
+        };
+      }
+    }
+
+    setOfflineDemoMeta(null);
     if (!currentStudyId || backendReady !== true) {
       setFindings([]);
       setDicomTags(null);
       setLungHistograms(null);
+      setSpacingZyx(null);
       return;
     }
 
@@ -244,9 +349,17 @@ export const App: React.FC = () => {
           setFindings(list);
           const sc = typeof nodData.slice_count === 'number' && nodData.slice_count > 0 ? nodData.slice_count : 184;
           setVolumeShape([sc, 512, 512]);
-          const st = typeof nodData.slice_thickness === 'number' ? nodData.slice_thickness : 1.25;
-          const px = Array.isArray(nodData.pixel_spacing) ? nodData.pixel_spacing : [0.703, 0.703];
-          setSpacingZyx([st, Number(px[0] || 0.703), Number(px[1] || px[0] || 0.703)]);
+          const st = typeof nodData.slice_thickness === 'number' && Number.isFinite(nodData.slice_thickness)
+            ? nodData.slice_thickness
+            : null;
+          const px = Array.isArray(nodData.pixel_spacing) && nodData.pixel_spacing.length >= 2
+            ? nodData.pixel_spacing
+            : null;
+          if (st !== null && px && Number.isFinite(Number(px[0])) && Number.isFinite(Number(px[1]))) {
+            setSpacingZyx([st, Number(px[0]), Number(px[1])]);
+          } else {
+            setSpacingZyx(null);
+          }
           if (list.length > 0) {
             setCurrentNoduleId(list[0].nodule_id);
             setPlaneSlices(getFindingSlicesAllPlanes(list[0].center_zyx));
@@ -310,7 +423,15 @@ export const App: React.FC = () => {
   };
 
   const handleSaveSettings = () => {
-    setStoredBackendUrl(customUrlInput);
+    const check = validateBackendUrl(customUrlInput);
+    if (!check.valid) {
+      setBackendUrlError(check.error || 'Invalid backend URL.');
+      return;
+    }
+    setBackendUrlError(null);
+    const toStore = check.normalized === '/api/v2' ? '' : check.normalized.replace(/\/api\/v2$/, '');
+    setStoredBackendUrl(toStore);
+    setCustomUrlInput(toStore);
     setStoredApiKey(apiKeyInput);
     setActiveEndpointDisplay(getApiBase());
     setShowBackendSettings(false);
@@ -321,6 +442,7 @@ export const App: React.FC = () => {
   };
 
   const handleResetSettings = () => {
+    setBackendUrlError(null);
     setStoredBackendUrl('');
     setStoredApiKey('');
     setCustomUrlInput('');
@@ -333,12 +455,22 @@ export const App: React.FC = () => {
     refreshLibrary();
   };
 
-  const handleUploadFile = async (file: File) => {
+  const handleUploadFile = async (input: File | File[]) => {
+    const fileList = Array.isArray(input) ? input : [input];
+    if (fileList.length === 0) return;
     setIntakeBusy(true);
-    setIntakeStatus(`Uploading ${file.name}…`);
+    setIntakeStatus(
+      fileList.length === 1
+        ? `Uploading ${fileList[0].name}…`
+        : `Uploading ${fileList.length} files…`,
+    );
     try {
       const formData = new FormData();
-      formData.append('file', file);
+      if (fileList.length === 1) {
+        formData.append('file', fileList[0]);
+      } else {
+        fileList.forEach((f) => formData.append('files', f));
+      }
       const base = getApiBase();
       const res = await trackedFetch(`${base}/detect-nodules`, {
         method: 'POST',
@@ -360,6 +492,12 @@ export const App: React.FC = () => {
   };
 
   const handleLoadExampleScan = async () => {
+    if (backendReady === false && offlineDemoCases.length > 0) {
+      const targetDemo = offlineDemoCases[selectedScanIdx] || offlineDemoCases[0];
+      setCurrentStudyId(targetDemo.case_id);
+      setIntakeStatus('Offline demo: precomputed on held-out scans');
+      return;
+    }
     setIntakeBusy(true);
     setIntakeStatus('Loading example scan…');
     try {
@@ -392,6 +530,13 @@ export const App: React.FC = () => {
   };
 
   const handleLoadDemoCases = async () => {
+    if (backendReady === false && offlineDemoCases.length > 0) {
+      const targetDemo = offlineDemoCases[0];
+      setSelectedScanIdx(0);
+      setCurrentStudyId(targetDemo.case_id);
+      setIntakeStatus('Offline demo: precomputed on held-out scans');
+      return;
+    }
     setIntakeBusy(true);
     setIntakeStatus('Loading demo cases…');
     try {
@@ -449,6 +594,7 @@ export const App: React.FC = () => {
           onChangeApiKey={setApiKeyInput}
           onSaveSettings={handleSaveSettings}
           onResetSettings={handleResetSettings}
+          backendUrlError={backendUrlError}
         />
 
         {activeView === 'workstation' ? (
@@ -536,7 +682,7 @@ export const App: React.FC = () => {
                 operatingThreshold={
                   typeof demoBundle?.operating_threshold === 'number'
                     ? demoBundle.operating_threshold
-                    : FROZEN_OPERATING_THRESHOLD
+                    : offlineOperatingThreshold
                 }
                 findings={findings}
                 selectedNoduleId={currentNoduleId}
@@ -569,9 +715,20 @@ export const App: React.FC = () => {
                 operatingThreshold={
                   typeof demoBundle?.operating_threshold === 'number'
                     ? demoBundle.operating_threshold
-                    : FROZEN_OPERATING_THRESHOLD
+                    : offlineOperatingThreshold
                 }
                 onOpenFullViewer={() => setActiveView('full-viewer')}
+                offlineDemoSource={
+                  backendReady === false && offlineDemoMeta
+                    ? {
+                        studyId: offlineDemoMeta.case_id,
+                        volumeUrl:
+                          offlineDemoCases.find((c) => c.case_id === offlineDemoMeta.case_id)
+                            ?.volume_url || '',
+                        previewShapeZyx: offlineDemoMeta.preview_shape_zyx,
+                      }
+                    : null
+                }
               />
 
               <MetricsAndFindingsColumn
@@ -583,7 +740,7 @@ export const App: React.FC = () => {
                 operatingThreshold={
                   typeof demoBundle?.operating_threshold === 'number'
                     ? demoBundle.operating_threshold
-                    : FROZEN_OPERATING_THRESHOLD
+                    : offlineOperatingThreshold
                 }
                 onJumpToFinding={handleJumpToFinding}
                 histograms={lungHistograms}

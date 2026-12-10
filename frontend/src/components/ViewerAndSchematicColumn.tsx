@@ -13,6 +13,7 @@ import {
   OverlayLayerResult,
   parseJsonResponse,
   SliceThumbnailItem,
+  StaticSliceSource,
   trackedFetch,
 } from '../services/api';
 import {
@@ -39,9 +40,14 @@ export interface ViewerAndSchematicColumnProps {
   onJumpToFinding: (finding: WorkstationFinding) => void;
   dicomTags: AllowlistedDicomTags | null;
   volumeShape: [number, number, number];
-  spacingZyx: [number, number, number];
-  operatingThreshold: number;
+  spacingZyx: [number, number, number] | null;
+  operatingThreshold: number | null;
   onOpenFullViewer: () => void;
+  offlineDemoSource?: {
+    studyId: string;
+    volumeUrl: string;
+    previewShapeZyx: [number, number, number];
+  } | null;
 }
 
 export const ViewerAndSchematicColumn: React.FC<ViewerAndSchematicColumnProps> = ({
@@ -63,6 +69,7 @@ export const ViewerAndSchematicColumn: React.FC<ViewerAndSchematicColumnProps> =
   spacingZyx,
   operatingThreshold,
   onOpenFullViewer,
+  offlineDemoSource = null,
 }) => {
   const [windowPreset, setWindowPreset] = useState<'Lung' | 'Mediastinum'>('Lung');
   const [activeTool, setActiveTool] = useState<'crosshair' | 'pan' | 'measure'>('crosshair');
@@ -78,6 +85,8 @@ export const ViewerAndSchematicColumn: React.FC<ViewerAndSchematicColumnProps> =
 
   const [totalSlices, setTotalSlices] = useState<number>(Math.max(1, volumeShape[0] - 1));
   const [sliceImg, setSliceImg] = useState<HTMLImageElement | null>(null);
+  const [staticCanvas, setStaticCanvas] = useState<HTMLCanvasElement | null>(null);
+  const staticSourceRef = useRef<{ url: string; source: StaticSliceSource } | null>(null);
   const [sliceLoading, setSliceLoading] = useState<boolean>(false);
   const [sliceAuthRequired, setSliceAuthRequired] = useState<boolean>(false);
 
@@ -123,10 +132,55 @@ export const ViewerAndSchematicColumn: React.FC<ViewerAndSchematicColumnProps> =
     };
   }, [studyId, planeLower, windowLower, backendReady]);
 
-  // Fetch active CT slice metadata + PNG blob
+  // Fetch active CT slice metadata + PNG blob (or render from StaticSliceSource in offline demo mode)
   useEffect(() => {
     let alive = true;
     let objectUrl: string | null = null;
+    const isOfflineDemo =
+      backendReady === false &&
+      Boolean(offlineDemoSource && offlineDemoSource.studyId === studyId);
+
+    if (isOfflineDemo && offlineDemoSource) {
+      setSliceImg(null);
+      setSliceLoading(true);
+      setSliceAuthRequired(false);
+      if (staticSourceRef.current?.url !== offlineDemoSource.volumeUrl) {
+        staticSourceRef.current = {
+          url: offlineDemoSource.volumeUrl,
+          source: new StaticSliceSource(
+            offlineDemoSource.volumeUrl,
+            offlineDemoSource.previewShapeZyx,
+          ),
+        };
+      }
+      staticSourceRef.current.source
+        .loadSlice(planeLower, sliceIdx)
+        .then((res) => {
+          if (!alive) return;
+          setTotalSlices(res.totalSlices);
+          if (res.rgbaSlice && typeof document !== 'undefined') {
+            const off = document.createElement('canvas');
+            off.width = res.rgbaSlice.width;
+            off.height = res.rgbaSlice.height;
+            const octx = off.getContext('2d');
+            if (octx) {
+              const imgData = octx.createImageData(res.rgbaSlice.width, res.rgbaSlice.height);
+              imgData.data.set(res.rgbaSlice.rgba);
+              octx.putImageData(imgData, 0, 0);
+              setStaticCanvas(off);
+            }
+          }
+          setSliceLoading(false);
+        })
+        .catch(() => {
+          if (alive) setSliceLoading(false);
+        });
+      return () => {
+        alive = false;
+      };
+    }
+
+    setStaticCanvas(null);
     if (!studyId || backendReady !== true) {
       setSliceImg(null);
       setSliceLoading(false);
@@ -190,7 +244,7 @@ export const ViewerAndSchematicColumn: React.FC<ViewerAndSchematicColumnProps> =
       alive = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [studyId, sliceIdx, planeLower, windowLower, backendReady]);
+  }, [studyId, sliceIdx, planeLower, windowLower, backendReady, offlineDemoSource]);
 
   // Fetch XAI / Segmentation overlay layer for active finding
   useEffect(() => {
@@ -238,12 +292,13 @@ export const ViewerAndSchematicColumn: React.FC<ViewerAndSchematicColumnProps> =
     const originX = (W - drawW) / 2 + panOffset.x;
     const originY = (H - drawH) / 2 + panOffset.y;
 
-    if (sliceImg) {
-      ctx.drawImage(sliceImg, originX, originY, drawW, drawH);
+    const activeSliceDrawable: CanvasImageSource | null = sliceImg ?? staticCanvas;
+    if (activeSliceDrawable) {
+      ctx.drawImage(activeSliceDrawable, originX, originY, drawW, drawH);
     }
 
     // Draw Lesion overlay & markers only when lesionMode === 'lesion'
-    if (lesionMode === 'lesion' && sliceImg) {
+    if (lesionMode === 'lesion' && activeSliceDrawable) {
       if (overlayResult?.status === 'GENERATED' && Array.isArray(overlayResult.matrix) && overlayResult.matrix.length > 0) {
         const mat = overlayResult.matrix;
         const rows = mat.length;
@@ -311,7 +366,7 @@ export const ViewerAndSchematicColumn: React.FC<ViewerAndSchematicColumnProps> =
     }
 
     // Draw crosshair reticle
-    if (sliceImg && activeTool === 'crosshair') {
+    if ((sliceImg || staticCanvas) && activeTool === 'crosshair') {
       const cxPx = originX + crosshairNorm.u * drawW;
       const cyPx = originY + crosshairNorm.v * drawH;
       ctx.strokeStyle = 'rgba(47, 124, 255, 0.72)';
@@ -395,7 +450,7 @@ export const ViewerAndSchematicColumn: React.FC<ViewerAndSchematicColumnProps> =
     if (activeTool === 'measure') {
       setMeasurePts((prev) => {
         const next = prev.length >= 2 ? [pt] : [...prev, pt];
-        if (next.length === 2) {
+        if (next.length === 2 && spacingZyx) {
           setMeasuredMm(computePhysicalDistanceMm(next[0], next[1], plane, spacingZyx, volumeShape));
         } else {
           setMeasuredMm(null);
@@ -456,9 +511,13 @@ export const ViewerAndSchematicColumn: React.FC<ViewerAndSchematicColumnProps> =
       ? 'not trained'
       : overlayResult?.status || 'UNAVAILABLE';
 
-  const spacingDisplay = dicomTags?.voxel_spacing
+  const spacingDisplay = !studyId
+    ? 'N/A'
+    : dicomTags?.voxel_spacing
     ? `${dicomTags.voxel_spacing.pixel_spacing_mm.join('x')}x${dicomTags.voxel_spacing.slice_thickness_mm}mm`
-    : `${spacingZyx[1].toFixed(2)}x${spacingZyx[2].toFixed(2)}x${spacingZyx[0].toFixed(2)}mm`;
+    : spacingZyx
+    ? `${spacingZyx[1].toFixed(2)}x${spacingZyx[2].toFixed(2)}x${spacingZyx[0].toFixed(2)}mm`
+    : 'N/A';
 
   const pins = findings.map((f) => computeSchematicPin(f.nodule_id, f.lobe, f.center_zyx, volumeShape));
   const findingSet = new Set(findingSlices);
@@ -763,8 +822,13 @@ export const ViewerAndSchematicColumn: React.FC<ViewerAndSchematicColumnProps> =
               }}
             >
               <div>STUDY: {dicomTags?.study_id || studyId || 'N/A'}</div>
-              <div>MODALITY: {dicomTags?.modality || 'CT'} · SERIES: {dicomTags?.series_description || 'N/A'}</div>
+              <div>MODALITY: {dicomTags?.modality || 'N/A'} · SERIES: {dicomTags?.series_description || 'N/A'}</div>
               <div>SPACING: {spacingDisplay} · PRESET: {windowPreset.toUpperCase()}</div>
+              {backendReady === false && offlineDemoSource && offlineDemoSource.studyId === studyId && (
+                <div style={{ color: 'var(--accent-orange)', fontWeight: 600 }}>
+                  Offline demo: precomputed on held-out scans
+                </div>
+              )}
             </div>
 
             {/* Zoom, HU Probe & Measure Readout */}
@@ -799,7 +863,7 @@ export const ViewerAndSchematicColumn: React.FC<ViewerAndSchematicColumnProps> =
                 message="Connecting to CT backend…"
                 detail={`Plane ${plane} · Overlay ${overlay}`}
               />
-            ) : backendReady === false ? (
+            ) : backendReady === false && !(offlineDemoSource && offlineDemoSource.studyId === studyId) ? (
               <WorkstationStateBlock
                 variant="error"
                 message="Backend unreachable — viewport offline"
@@ -997,7 +1061,7 @@ export const ViewerAndSchematicColumn: React.FC<ViewerAndSchematicColumnProps> =
               detail="Load a study with detected candidates to inspect lobe pin locations."
             />
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '160px', overflowY: 'auto', paddingRight: '4px' }}>
               {findings.map((f, idx) => {
                 const pin = pins[idx];
                 const band = getProbabilityBand(f.calibrated_probability ?? f.raw_probability, operatingThreshold);

@@ -274,3 +274,55 @@ def test_folder_upload_validation_limits(client):
     assert res_count.status_code == 400
     assert "too many files" in res_count.json()["detail"].lower()
 
+
+def test_detect_nodules_image_upload(client):
+    """Uploading single or multi-slice CT image files (PNG/JPEG) registers a study cleanly."""
+    from PIL import Image
+    import numpy as np
+
+    # Create a 128x128 synthetic chest-like grayscale image: lung parenchyma dark oval + bright focal lesion
+    arr = np.full((128, 128), 180, dtype=np.uint8)
+    y, x = np.ogrid[:128, :128]
+    arr[((x - 40) ** 2 + (y - 64) ** 2) <= 22 ** 2] = 35
+    arr[((x - 88) ** 2 + (y - 64) ** 2) <= 22 ** 2] = 35
+    arr[((x - 40) ** 2 + (y - 64) ** 2) <= 5 ** 2] = 195
+    buf = io.BytesIO()
+    Image.fromarray(arr, mode="L").save(buf, format="PNG")
+    png_bytes = buf.getvalue()
+
+    res = client.post(
+        "/api/v2/detect-nodules",
+        files={"file": ("ct_slice.png", png_bytes, "image/png")},
+    )
+    assert res.status_code == 200
+    data = res.json()
+    sid = data["study_id"]
+    assert sid in STUDY_STORE
+    assert STUDY_STORE[sid]["slice_count"] == 1
+    assert STUDY_STORE[sid]["qc_status"] == "WARNING"
+    assert len(data["nodules"]) >= 1
+
+    tags_res = client.get(f"/api/v2/study/{sid}/dicom-tags")
+    assert tags_res.status_code == 200
+    assert tags_res.json()["voxel_spacing"] is None
+
+    nod_res = client.get(f"/api/v2/nodules/{sid}")
+    assert nod_res.status_code == 200
+    nod_data = nod_res.json()
+    assert nod_data["slice_thickness"] is None
+    assert nod_data["pixel_spacing"] is None
+    assert len(nod_data["nodules"]) >= 1
+
+    # Multi-slice image stack via `files`
+    res_multi = client.post(
+        "/api/v2/detect-nodules",
+        files=[
+            ("files", ("slice_001.png", png_bytes, "image/png")),
+            ("files", ("slice_002.png", png_bytes, "image/png")),
+        ],
+    )
+    assert res_multi.status_code == 200
+    sid_multi = res_multi.json()["study_id"]
+    assert STUDY_STORE[sid_multi]["slice_count"] == 2
+
+

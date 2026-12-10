@@ -355,10 +355,17 @@ def extract_allowlisted_dicom_tags(study: Dict[str, Any]) -> Dict[str, Any]:
       - series_description
     Never returns patient name, patient ID, birth date, institution, or any dates.
     """
-    px = study.get("pixel_spacing") or [0.703, 0.703]
-    st = float(study.get("slice_thickness") or 1.25)
-    dy = float(px[0]) if len(px) > 0 else 0.703
-    dx = float(px[1]) if len(px) > 1 else dy
+    px = study.get("pixel_spacing")
+    st_raw = study.get("slice_thickness")
+    voxel_spacing: Optional[Dict[str, Any]] = None
+    if isinstance(px, (list, tuple)) and len(px) >= 2 and isinstance(st_raw, (int, float)):
+        dy = float(px[0])
+        dx = float(px[1])
+        st = float(st_raw)
+        voxel_spacing = {
+            "slice_thickness_mm": round(st, 3),
+            "pixel_spacing_mm": [round(dy, 3), round(dx, 3)],
+        }
 
     series_desc = (
         study.get("series_description")
@@ -370,10 +377,7 @@ def extract_allowlisted_dicom_tags(study: Dict[str, Any]) -> Dict[str, Any]:
     raw = {
         "study_id": str(study.get("study_id") or "N/A"),
         "modality": str(study.get("modality") or "CT"),
-        "voxel_spacing": {
-            "slice_thickness_mm": round(st, 3),
-            "pixel_spacing_mm": [round(dy, 3), round(dx, 3)],
-        },
+        "voxel_spacing": voxel_spacing,
         "series_description": str(series_desc),
     }
     return {k: raw[k] for k in DICOM_TAG_ALLOWLIST}
@@ -424,17 +428,21 @@ def build_demo_bundle(results_dir: Path = Path("results")) -> Dict[str, Any]:
         }
 
     primary = exp_data.get("primary_metrics", {}) if isinstance(exp_data, dict) else {}
-    froc_s3 = exp_data.get("froc_subset3", {}) if isinstance(exp_data, dict) else {}
+    froc_s3 = (
+        exp_data.get("test_froc_subset3") or exp_data.get("froc_subset3") or {}
+        if isinstance(exp_data, dict)
+        else {}
+    )
     headline_1fp = (
         froc_s3.get("headline_validation_frozen_operating_points", {}).get("target_1_0_fp_scan", {})
         if isinstance(froc_s3, dict)
         else {}
     )
-    operating_threshold = 0.5872
+    operating_threshold: Optional[float] = None
     try:
-        # Look for documented frozen validation threshold in exp_01_metrics.json
+        # Read frozen validation operating threshold from results/exp_01_metrics.json
         val_t = headline_1fp.get("threshold")
-        if isinstance(val_t, (int, float)):
+        if isinstance(val_t, (int, float)) and np.isfinite(float(val_t)):
             operating_threshold = float(val_t)
     except Exception:
         pass
@@ -508,7 +516,11 @@ def build_demo_bundle(results_dir: Path = Path("results")) -> Dict[str, Any]:
                     img.save(buf, format="PNG", optimize=True)
                     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
 
-                pos_mask = sc_probs >= 0.5872
+                pos_mask = (
+                    sc_probs >= operating_threshold
+                    if operating_threshold is not None
+                    else np.zeros_like(sc_probs, dtype=bool)
+                )
                 finding_z = sorted({int(round(abs(v))) % 64 for v in sc_coords[pos_mask, 2]}) if np.any(pos_mask) else []
                 thumbnail_eq = {
                     "status": "AVAILABLE",
@@ -551,7 +563,7 @@ def build_demo_bundle(results_dir: Path = Path("results")) -> Dict[str, Any]:
     return {
         "status": "AVAILABLE",
         "source_files": loaded_files,
-        "operating_threshold": 0.5872,
+        "operating_threshold": operating_threshold,
         "results_validation_threshold": operating_threshold,
         "thumbnail_equivalent": thumbnail_eq,
         "probability_distribution_equivalent": prob_dist_eq,

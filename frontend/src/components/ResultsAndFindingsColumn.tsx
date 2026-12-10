@@ -11,7 +11,7 @@ export interface ResultsAndFindingsColumnProps {
   plane: PlaneTab;
   lesionMode: 'lesion' | 'original';
   onToggleLesionMode: (mode: 'lesion' | 'original') => void;
-  operatingThreshold: number;
+  operatingThreshold: number | null;
   findings: WorkstationFinding[];
   selectedNoduleId: string;
   onSelectFinding: (finding: WorkstationFinding) => void;
@@ -34,7 +34,10 @@ export const ResultsAndFindingsColumn: React.FC<ResultsAndFindingsColumnProps> =
   const scoredProbs = findings
     .map((f) => f.calibrated_probability ?? f.raw_probability)
     .filter((p): p is number => typeof p === 'number' && Number.isFinite(p));
-  const aboveCount = scoredProbs.filter((p) => p >= operatingThreshold).length;
+  const aboveCount =
+    operatingThreshold !== null
+      ? scoredProbs.filter((p) => p >= operatingThreshold).length
+      : null;
   const topProb = scoredProbs.length > 0 ? Math.max(...scoredProbs) : null;
 
   const activeFinding =
@@ -43,13 +46,11 @@ export const ResultsAndFindingsColumn: React.FC<ResultsAndFindingsColumnProps> =
     ? `UNCERTAINTY ${activeFinding.uncertainty_tier.toUpperCase()}`
     : 'UNCERTAINTY N/A';
 
-  const detectorName = activeFinding?.detector_backend || (findings.length > 0 ? 'Multi-Scale LoG (heuristic)' : 'Multi-Scale LoG (heuristic)');
+  const detectorName = activeFinding?.detector_backend || 'N/A';
   const pipelineModeLabel =
     activeFinding?.pipeline_mode === 'full'
       ? 'Full'
       : activeFinding?.pipeline_mode === 'fast_triage'
-      ? 'Fast triage'
-      : findings.length > 0
       ? 'Fast triage'
       : 'N/A';
 
@@ -86,12 +87,12 @@ export const ResultsAndFindingsColumn: React.FC<ResultsAndFindingsColumnProps> =
           }}
         >
           {[
-            { label: 'Above threshold', value: findings.length > 0 ? `${aboveCount} / ${findings.length}` : 'N/A' },
-            { label: 'Top calibrated p', value: topProb !== null ? topProb.toFixed(4) : 'N/A' },
+            { label: 'Above threshold', value: findings.length > 0 && aboveCount !== null ? `${aboveCount} / ${findings.length}` : 'N/A' },
+            { label: 'Top calibrated probability', value: topProb !== null ? topProb.toFixed(4) : 'N/A' },
             { label: 'Detector', value: detectorName },
             { label: 'Mode', value: pipelineModeLabel },
-            { label: 'Operating point', value: operatingThreshold.toFixed(4) },
-            { label: 'Study', value: studyId || 'None' },
+            { label: 'Operating point', value: operatingThreshold !== null ? operatingThreshold.toFixed(4) : 'N/A' },
+            { label: 'Study', value: studyId || 'N/A' },
           ].map((stat) => (
             <div
               key={stat.label}
@@ -101,7 +102,7 @@ export const ResultsAndFindingsColumn: React.FC<ResultsAndFindingsColumnProps> =
                 padding: '9px 10px',
               }}
             >
-              <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{stat.label}</div>
+              <div style={{ fontSize: '10px', color: 'var(--text-muted)', lineHeight: 1.25, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{stat.label}</div>
               <div
                 className="tabular-nums"
                 style={{
@@ -182,9 +183,9 @@ export const ResultsAndFindingsColumn: React.FC<ResultsAndFindingsColumnProps> =
           </div>
         </div>
 
-        <div style={{ overflowX: 'auto' }}>
+        <div style={{ overflowX: 'auto', maxHeight: '360px', overflowY: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px', textAlign: 'left' }}>
-            <thead>
+            <thead style={{ position: 'sticky', top: 0, backgroundColor: 'var(--bg-card)', zIndex: 1 }}>
               <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-muted)' }}>
                 <th style={{ padding: '6px 4px', fontWeight: 500 }}>Band</th>
                 <th style={{ padding: '6px 4px', fontWeight: 500 }}>Slice</th>

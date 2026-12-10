@@ -487,34 +487,37 @@ describe('Phase 8: Rounded Dark Workstation Phase 1 Tokens, Notched Cards & Shel
       WorkstationStateBlock,
       buildNotchedCardPath,
       getProbabilityBand,
-      FROZEN_OPERATING_THRESHOLD,
     } = await import('../components/ui/NotchedCard.tsx');
 
-    assert.equal(FROZEN_OPERATING_THRESHOLD, 0.5872);
+    const testThr = 0.6;
     const path = buildNotchedCardPath(320, 140, 24, 52, 14);
     assert.ok(path.startsWith('M 24 0'));
     assert.ok(path.endsWith('Z'));
     assert.match(path, /Q 320 0 320 24/);
 
-    const high = getProbabilityBand(0.75);
+    const high = getProbabilityBand(0.75, testThr);
     assert.equal(high.band, 'at_or_above');
     assert.equal(high.bg, '#ff5a2a');
     assert.equal(high.fg, '#0b0c0e');
     assert.equal(high.label, 'At/above threshold');
 
-    const mid = getProbabilityBand(0.45);
+    const mid = getProbabilityBand(0.45, testThr);
     assert.equal(mid.band, 'just_below');
     assert.equal(mid.bg, '#8b7bff');
     assert.equal(mid.fg, '#0b0c0e');
 
-    const low = getProbabilityBand(0.15);
+    const low = getProbabilityBand(0.15, testThr);
     assert.equal(low.band, 'lower');
     assert.equal(low.bg, '#36cfc9');
     assert.equal(low.fg, '#0b0c0e');
 
-    const none = getProbabilityBand(null);
+    const none = getProbabilityBand(null, testThr);
     assert.equal(none.band, 'unassessed');
     assert.equal(none.fg, '#ffffff');
+
+    const noThr = getProbabilityBand(0.75, null);
+    assert.equal(noThr.band, 'unassessed');
+    assert.equal(noThr.rangeLabel, 'N/A');
 
     const cardHtml = renderToStaticMarkup(
       React.createElement(
@@ -565,7 +568,7 @@ describe('Phase 8: Rounded Dark Workstation Phase 1 Tokens, Notched Cards & Shel
         onResetSettings: () => {},
       }),
     );
-    assert.match(navHtml, /Lung Cancer AI Research/);
+    assert.match(navHtml, /Lung Nodule AI Research/);
     assert.match(navHtml, /Workstation/);
     assert.match(navHtml, /Library/);
     assert.match(navHtml, /Benchmark/);
@@ -627,14 +630,14 @@ describe('Phase 8: Rounded Dark Workstation Phase 1 Tokens, Notched Cards & Shel
         plane: 'Axial',
         lesionMode: 'lesion',
         onToggleLesionMode: () => {},
-        operatingThreshold: 0.5872,
+        operatingThreshold: 0.6,
         findings: [],
         selectedNoduleId: '',
         onSelectFinding: () => {},
       }),
     );
     assert.match(leftHtml, /Results Summary/);
-    assert.match(leftHtml, /0\.5872/);
+    assert.match(leftHtml, /0\.6000/);
     assert.match(leftHtml, /Findings Table/);
 
     const centerHtml = renderToStaticMarkup(
@@ -654,8 +657,8 @@ describe('Phase 8: Rounded Dark Workstation Phase 1 Tokens, Notched Cards & Shel
         onJumpToFinding: () => {},
         dicomTags: null,
         volumeShape: [184, 512, 512],
-        spacingZyx: [1.25, 0.703, 0.703],
-        operatingThreshold: 0.5872,
+        spacingZyx: null,
+        operatingThreshold: 0.6,
         onOpenFullViewer: () => {},
       }),
     );
@@ -670,7 +673,7 @@ describe('Phase 8: Rounded Dark Workstation Phase 1 Tokens, Notched Cards & Shel
         latencyMs: null,
         findings: [],
         selectedNoduleId: '',
-        operatingThreshold: 0.5872,
+        operatingThreshold: 0.6,
         onJumpToFinding: () => {},
         histograms: null,
       }),
@@ -699,19 +702,18 @@ describe('Phase 8: Rounded Dark Workstation Phase 1 Tokens, Notched Cards & Shel
 describe('Phase 9: Workstation Phase 2 Data Helpers, Bands, Locator & Physical Measure', () => {
   test('Test 27: Probability bands enforce [0.5*thr, thr) constant boundaries and text labels', async () => {
     const {
-      FROZEN_OPERATING_THRESHOLD,
       JUST_BELOW_LOWER_RATIO,
-      JUST_BELOW_THRESHOLD_LOWER,
       getProbabilityBand,
     } = await import('../components/ui/NotchedCard.tsx');
 
     assert.equal(JUST_BELOW_LOWER_RATIO, 0.5);
-    assert.ok(Math.abs(JUST_BELOW_THRESHOLD_LOWER - FROZEN_OPERATING_THRESHOLD * 0.5) < 1e-6);
+    const thr = 0.6;
+    const lower = thr * JUST_BELOW_LOWER_RATIO;
 
-    assert.equal(getProbabilityBand(0.5872).band, 'at_or_above');
-    assert.equal(getProbabilityBand(0.5871).band, 'just_below');
-    assert.equal(getProbabilityBand(JUST_BELOW_THRESHOLD_LOWER).band, 'just_below');
-    assert.equal(getProbabilityBand(JUST_BELOW_THRESHOLD_LOWER - 0.001).band, 'lower');
+    assert.equal(getProbabilityBand(thr, thr).band, 'at_or_above');
+    assert.equal(getProbabilityBand(thr - 0.0001, thr).band, 'just_below');
+    assert.equal(getProbabilityBand(lower, thr).band, 'just_below');
+    assert.equal(getProbabilityBand(lower - 0.001, thr).band, 'lower');
   });
 
   test('Test 28: Three-plane finding jump, schematic lobe unavailable guard, and measure in mm', async () => {
@@ -777,7 +779,7 @@ describe('Phase 9: Workstation Phase 2 Data Helpers, Bands, Locator & Physical M
         latencyMs: 18,
         findings: [finding],
         selectedNoduleId: 'NODULE-01',
-        operatingThreshold: 0.5872,
+        operatingThreshold: 0.6,
         onJumpToFinding: () => {},
         histograms: {
           status: 'UNAVAILABLE',
@@ -792,9 +794,9 @@ describe('Phase 9: Workstation Phase 2 Data Helpers, Bands, Locator & Physical M
     );
     assert.match(htmlWithMc, /MC-dropout \(3 samples\)/);
     assert.match(htmlWithMc, /At\/above threshold/);
-    assert.match(htmlWithMc, /Orange &gt;= 0\.5872/);
-    assert.match(htmlWithMc, /Purple \[0\.2936, 0\.5872\)/);
-    assert.match(htmlWithMc, /Teal &lt; 0\.2936/);
+    assert.match(htmlWithMc, /Orange &gt;= 0\.6000/);
+    assert.match(htmlWithMc, /Purple \[0\.3000, 0\.6000\)/);
+    assert.match(htmlWithMc, /Teal &lt; 0\.3000/);
     assert.match(htmlWithMc, /UNAVAILABLE/);
   });
 
@@ -843,5 +845,157 @@ describe('Phase 9: Workstation Phase 2 Data Helpers, Bands, Locator & Physical M
     assert.match(helpHtml, /J \/ K/);
     assert.match(helpHtml, /A \/ R/);
     assert.match(helpHtml, /1 \/ 2 \/ 3/);
+  });
+
+  test('Test 31: DICOM spacing N/A without study, Study N/A, un-truncated label, and URL /v1/api/v2 & port 31415 guard', async () => {
+    const React = (await import('react')).default;
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { ResultsAndFindingsColumn } = await import('../components/ResultsAndFindingsColumn.tsx');
+    const { ViewerAndSchematicColumn } = await import('../components/ViewerAndSchematicColumn.tsx');
+    const { normalizeBackendUrl } = await import('../services/api.ts');
+
+    const viewerNoStudy = renderToStaticMarkup(
+      React.createElement(ViewerAndSchematicColumn, {
+        studyId: '',
+        backendReady: true,
+        backendStatusText: 'Connected',
+        activeEndpointDisplay: '/api/v2',
+        plane: 'Axial',
+        overlay: 'Segmentation',
+        opacity: 65,
+        lesionMode: 'lesion',
+        sliceIdx: 0,
+        onChangeSliceIdx: () => {},
+        findings: [],
+        selectedNoduleId: '',
+        onJumpToFinding: () => {},
+        dicomTags: null,
+        volumeShape: [184, 512, 512],
+        spacingZyx: null,
+        operatingThreshold: null,
+        onOpenFullViewer: () => {},
+      }),
+    );
+    assert.match(viewerNoStudy, /SPACING: N\/A/);
+    assert.match(viewerNoStudy, /MODALITY: N\/A/);
+    assert.doesNotMatch(viewerNoStudy, /0\.70x0\.70/);
+
+    const resultsNoStudy = renderToStaticMarkup(
+      React.createElement(ResultsAndFindingsColumn, {
+        studyId: '',
+        backendReady: true,
+        plane: 'Axial',
+        lesionMode: 'lesion',
+        onToggleLesionMode: () => {},
+        operatingThreshold: null,
+        findings: [],
+        selectedNoduleId: '',
+        onSelectFinding: () => {},
+      }),
+    );
+    assert.match(resultsNoStudy, /Top calibrated probability/);
+    assert.match(resultsNoStudy, />Detector<\/div><div[^>]*>N\/A</);
+    assert.match(resultsNoStudy, />Operating point<\/div><div[^>]*>N\/A</);
+    assert.doesNotMatch(resultsNoStudy, />Study<\/div><div[^>]*>None</);
+
+    // Backend URL normalization strips any non-origin path and rejects port 31415
+    assert.equal(normalizeBackendUrl('https://api.example.com/v1'), 'https://api.example.com/api/v2');
+    assert.equal(normalizeBackendUrl('https://api.example.com/v1/api/v2'), 'https://api.example.com/api/v2');
+    assert.equal(normalizeBackendUrl('https://api.example.com/api/v1'), 'https://api.example.com/api/v2');
+    assert.equal(normalizeBackendUrl('https://api.example.com/custom/path'), 'https://api.example.com/api/v2');
+    assert.equal(normalizeBackendUrl('http://localhost:31415'), '/api/v2');
+    assert.equal(normalizeBackendUrl('http://127.0.0.1:31415/api/v2'), '/api/v2');
+    assert.equal(normalizeBackendUrl('https://custom.trycloudflare.com'), 'https://custom.trycloudflare.com/api/v2');
+  });
+});
+
+describe('Phase 10: Threshold Guard, HTTPS URL Validation & Offline Demo Bundle', () => {
+  test('Test 32: No numeric literal operating threshold appears in frontend/src', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const srcRoot = path.resolve(process.cwd(), 'src');
+
+    const walk = (dir) => {
+      const entries = fs.readdirSync(dir, { withFileTypes: true });
+      const files = [];
+      for (const e of entries) {
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) {
+          files.push(...walk(full));
+        } else if (/\.(ts|tsx|js|jsx|mjs)$/.test(e.name) && !e.name.endsWith('.test.mjs')) {
+          files.push(full);
+        }
+      }
+      return files;
+    };
+
+    const forbidden = ['0.5872', '0.5771', '0.2936', 'FROZEN_OPERATING_THRESHOLD'];
+    const hits = [];
+    for (const file of walk(srcRoot)) {
+      const content = fs.readFileSync(file, 'utf8');
+      for (const token of forbidden) {
+        if (content.includes(token)) {
+          hits.push(`${path.relative(srcRoot, file)} contains "${token}"`);
+        }
+      }
+    }
+    assert.deepEqual(hits, [], `Hardcoded operating threshold found in frontend/src: ${hits.join(', ')}`);
+  });
+
+  test('Test 33: validateBackendUrl rejects non-HTTPS on HTTPS pages unless localhost', async () => {
+    const { validateBackendUrl } = await import('../services/api.ts');
+
+    const blocked = validateBackendUrl('http://remote-gpu.example.com:8000/v1', 'https:');
+    assert.equal(blocked.valid, false);
+    assert.match(blocked.error || '', /tunnel/i);
+    assert.match(blocked.error || '', /Local Network Access/);
+
+    const localhostOk = validateBackendUrl('http://localhost:8000/v1', 'https:');
+    assert.equal(localhostOk.valid, true);
+    assert.equal(localhostOk.normalized, 'http://localhost:8000/api/v2');
+
+    const httpsOk = validateBackendUrl('https://tunnel.trycloudflare.com/v1', 'https:');
+    assert.equal(httpsOk.valid, true);
+    assert.equal(httpsOk.normalized, 'https://tunnel.trycloudflare.com/api/v2');
+  });
+
+  test('Test 34: Offline demo bundle sizes and StaticSliceSource slice extraction', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const { extractPreviewSliceRGBA } = await import('./coordinateTransforms.ts');
+    const demoDir = path.resolve(process.cwd(), 'public', 'demo');
+    assert.equal(fs.existsSync(path.join(demoDir, 'cases.json')), true);
+
+    const walk = (dir) => {
+      const out = [];
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) out.push(...walk(full));
+        else out.push(full);
+      }
+      return out;
+    };
+    const MAX_WORKERS_BYTES = 25 * 1024 * 1024;
+    const MAX_CASE_BYTES = 4 * 1024 * 1024;
+    for (const f of walk(demoDir)) {
+      const sz = fs.statSync(f).size;
+      assert.ok(sz < MAX_WORKERS_BYTES, `${f} exceeds 25 MiB Workers limit (${sz})`);
+      if (f.endsWith('volume.bin.gz')) {
+        assert.ok(sz <= MAX_CASE_BYTES, `${f} exceeds 4 MB case limit (${sz})`);
+      }
+    }
+
+    const bytes = new Uint8Array(2 * 3 * 4);
+    bytes.fill(128);
+    const ax = extractPreviewSliceRGBA(bytes, [2, 3, 4], 'axial', 1);
+    assert.equal(ax.width, 4);
+    assert.equal(ax.height, 3);
+    assert.equal(ax.rgba[0], 128);
+    const cor = extractPreviewSliceRGBA(bytes, [2, 3, 4], 'coronal', 1);
+    assert.equal(cor.width, 4);
+    assert.equal(cor.height, 2);
+    const sag = extractPreviewSliceRGBA(bytes, [2, 3, 4], 'sagittal', 1);
+    assert.equal(sag.width, 3);
+    assert.equal(sag.height, 2);
   });
 });

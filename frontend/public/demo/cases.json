@@ -1,0 +1,92 @@
+{
+  "disclaimer": "Research prototype - not a medical device - not for clinical decisions.",
+  "selection_rule": "LUNA16 subset3 sorted by series UID: first 4 with >=1 annotation, first 2 with 0 annotations.",
+  "operating_threshold": 0.5771,
+  "mode": "fast_triage",
+  "cases": [
+    {
+      "case_id": "DEMO-S3-435275",
+      "series_uid": "1.3.6.1.4.1.14519.5.2.1.6279.6001.100953483028192176989979435275",
+      "split": "test",
+      "subset": "subset3",
+      "finding_count": 0,
+      "below_threshold_count": 20,
+      "reference_count": 1,
+      "missed_count": 1,
+      "thumbnail": "/demo/1.3.6.1.4.1.14519.5.2.1.6279.6001.100953483028192176989979435275/thumb.png",
+      "meta_url": "/demo/1.3.6.1.4.1.14519.5.2.1.6279.6001.100953483028192176989979435275/meta.json",
+      "volume_url": "/demo/1.3.6.1.4.1.14519.5.2.1.6279.6001.100953483028192176989979435275/volume.bin.gz",
+      "volume_bytes": 3317638
+    },
+    {
+      "case_id": "DEMO-S3-317774",
+      "series_uid": "1.3.6.1.4.1.14519.5.2.1.6279.6001.106164978370116976238911317774",
+      "split": "test",
+      "subset": "subset3",
+      "finding_count": 0,
+      "below_threshold_count": 20,
+      "reference_count": 1,
+      "missed_count": 1,
+      "thumbnail": "/demo/1.3.6.1.4.1.14519.5.2.1.6279.6001.106164978370116976238911317774/thumb.png",
+      "meta_url": "/demo/1.3.6.1.4.1.14519.5.2.1.6279.6001.106164978370116976238911317774/meta.json",
+      "volume_url": "/demo/1.3.6.1.4.1.14519.5.2.1.6279.6001.106164978370116976238911317774/volume.bin.gz",
+      "volume_bytes": 3386167
+    },
+    {
+      "case_id": "DEMO-S3-915391",
+      "series_uid": "1.3.6.1.4.1.14519.5.2.1.6279.6001.121391737347333465796214915391",
+      "split": "test",
+      "subset": "subset3",
+      "finding_count": 0,
+      "below_threshold_count": 20,
+      "reference_count": 1,
+      "missed_count": 1,
+      "thumbnail": "/demo/1.3.6.1.4.1.14519.5.2.1.6279.6001.121391737347333465796214915391/thumb.png",
+      "meta_url": "/demo/1.3.6.1.4.1.14519.5.2.1.6279.6001.121391737347333465796214915391/meta.json",
+      "volume_url": "/demo/1.3.6.1.4.1.14519.5.2.1.6279.6001.121391737347333465796214915391/volume.bin.gz",
+      "volume_bytes": 3686245
+    },
+    {
+      "case_id": "DEMO-S3-162930",
+      "series_uid": "1.3.6.1.4.1.14519.5.2.1.6279.6001.123697637451437522065941162930",
+      "split": "test",
+      "subset": "subset3",
+      "finding_count": 0,
+      "below_threshold_count": 20,
+      "reference_count": 1,
+      "missed_count": 1,
+      "thumbnail": "/demo/1.3.6.1.4.1.14519.5.2.1.6279.6001.123697637451437522065941162930/thumb.png",
+      "meta_url": "/demo/1.3.6.1.4.1.14519.5.2.1.6279.6001.123697637451437522065941162930/meta.json",
+      "volume_url": "/demo/1.3.6.1.4.1.14519.5.2.1.6279.6001.123697637451437522065941162930/volume.bin.gz",
+      "volume_bytes": 3445587
+    },
+    {
+      "case_id": "DEMO-S3-946543",
+      "series_uid": "1.3.6.1.4.1.14519.5.2.1.6279.6001.100620385482151095585000946543",
+      "split": "test",
+      "subset": "subset3",
+      "finding_count": 0,
+      "below_threshold_count": 20,
+      "reference_count": 0,
+      "missed_count": 0,
+      "thumbnail": "/demo/1.3.6.1.4.1.14519.5.2.1.6279.6001.100620385482151095585000946543/thumb.png",
+      "meta_url": "/demo/1.3.6.1.4.1.14519.5.2.1.6279.6001.100620385482151095585000946543/meta.json",
+      "volume_url": "/demo/1.3.6.1.4.1.14519.5.2.1.6279.6001.100620385482151095585000946543/volume.bin.gz",
+      "volume_bytes": 3626125
+    },
+    {
+      "case_id": "DEMO-S3-288500",
+      "series_uid": "1.3.6.1.4.1.14519.5.2.1.6279.6001.125356649712550043958727288500",
+      "split": "test",
+      "subset": "subset3",
+      "finding_count": 0,
+      "below_threshold_count": 20,
+      "reference_count": 0,
+      "missed_count": 0,
+      "thumbnail": "/demo/1.3.6.1.4.1.14519.5.2.1.6279.6001.125356649712550043958727288500/thumb.png",
+      "meta_url": "/demo/1.3.6.1.4.1.14519.5.2.1.6279.6001.125356649712550043958727288500/meta.json",
+      "volume_url": "/demo/1.3.6.1.4.1.14519.5.2.1.6279.6001.125356649712550043958727288500/volume.bin.gz",
+      "volume_bytes": 3392726
+    }
+  ]
+}

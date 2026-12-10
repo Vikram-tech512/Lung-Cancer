@@ -1,0 +1,907 @@
+{
+  "disclaimer": "Research prototype - not a medical device - not for clinical decisions.",
+  "source_file": "results/exp_01_metrics.json",
+  "model_architecture": "ResNet3D18Half",
+  "checkpoint": "checkpoints_3d\\resnet3d_luna16_seed43_best.pt",
+  "evaluation_subset": 3,
+  "split_hash": "335343f6f1139c7cf6c808416131f630e6542dda3f344902b6d6f7840afcd109",
+  "test_scans_total": 89,
+  "test_candidates_total": 75950,
+  "test_positives_total": 158,
+  "primary_metrics": {
+    "roc_auc": 0.9052,
+    "roc_auc_ci_95": [
+      0.8512594161148337,
+      0.945648105902627
+    ],
+    "average_precision": 0.323,
+    "average_precision_ci_95": [
+      0.2412727803235654,
+      0.40887988323404834
+    ],
+    "cpm_nodule_froc": 0.4382,
+    "cpm_nodule_ci_95": [
+      0.350068509214798,
+      0.538362332112332
+    ],
+    "cpm_candidate": 0.359
+  },
+  "calibration": {
+    "luna16_candidates": {
+      "temperature": 1.1692,
+      "raw_ece_15": 0.0057,
+      "calibrated_ece_15": 0.001,
+      "raw_adaptive_ece": 0.0067,
+      "calibrated_adaptive_ece": 0.0012,
+      "brier_score": 0.005
+    },
+    "detector_candidates": {
+      "roc_auc": 0.8576,
+      "average_precision": 0.3298,
+      "uncalibrated_ece": 0.0101,
+      "calibrated_ece": 0.006,
+      "calibrated_adaptive_ece": 0.0046,
+      "brier_score": 0.0111,
+      "temperature": 0.6004
+    }
+  },
+  "test_detector_calibration_prior_shift": {
+    "pool_size_per_scan": 400,
+    "evaluated_candidates": 35560,
+    "positives": 67,
+    "negatives": 35493,
+    "optimal_temperature_T": 2.376,
+    "prior_shift_delta": -5.8995,
+    "candidates_with_p_gt_001": 2032,
+    "positive_class_equal_mass_bins_p_gt_001": [
+      {
+        "bin_idx": 1,
+        "sample_count": 406,
+        "prob_range": "[0.0100, 0.0130]",
+        "mean_predicted_prob": 0.0114,
+        "observed_positive_rate": 0.0172,
+        "calibration_gap": 0.0058
+      },
+      {
+        "bin_idx": 2,
+        "sample_count": 406,
+        "prob_range": "[0.0130, 0.0177]",
+        "mean_predicted_prob": 0.0152,
+        "observed_positive_rate": 0.0123,
+        "calibration_gap": 0.0028
+      },
+      {
+        "bin_idx": 3,
+        "sample_count": 406,
+        "prob_range": "[0.0177, 0.0273]",
+        "mean_predicted_prob": 0.0219,
+        "observed_positive_rate": 0.0123,
+        "calibration_gap": 0.0095
+      },
+      {
+        "bin_idx": 4,
+        "sample_count": 406,
+        "prob_range": "[0.0273, 0.0495]",
+        "mean_predicted_prob": 0.0362,
+        "observed_positive_rate": 0.0099,
+        "calibration_gap": 0.0263
+      },
+      {
+        "bin_idx": 5,
+        "sample_count": 408,
+        "prob_range": "[0.0498, 0.8116]",
+        "mean_predicted_prob": 0.132,
+        "observed_positive_rate": 0.0049,
+        "calibration_gap": 0.1271
+      }
+    ],
+    "metrics": {
+      "raw": {
+        "brier": 0.131093,
+        "ece_equal_width_15": 0.076375,
+        "ece_adaptive_15": 0.075134
+      },
+      "temperature_scaling_alone": {
+        "brier": 0.130208,
+        "ece_equal_width_15": 0.063635,
+        "ece_adaptive_15": 0.063314
+      },
+      "temperature_scaling_plus_prior_shift": {
+        "brier": 0.002217,
+        "ece_equal_width_15": 0.001393,
+        "ece_adaptive_15": 0.001854,
+        "ece_notice": "not informative; see Brier skill"
+      }
+    },
+    "reliability_bins_calibrated_plus_prior_shift": [
+      {
+        "bin_idx": 1,
+        "bin_range": "[0.00, 0.07]",
+        "sample_count": 0,
+        "mean_confidence": 0.0333,
+        "observed_accuracy": 0.0,
+        "calibration_gap": 0.0
+      },
+      {
+        "bin_idx": 2,
+        "bin_range": "[0.07, 0.13]",
+        "sample_count": 0,
+        "mean_confidence": 0.1,
+        "observed_accuracy": 0.0,
+        "calibration_gap": 0.0
+      },
+      {
+        "bin_idx": 3,
+        "bin_range": "[0.13, 0.20]",
+        "sample_count": 0,
+        "mean_confidence": 0.1667,
+        "observed_accuracy": 0.0,
+        "calibration_gap": 0.0
+      },
+      {
+        "bin_idx": 4,
+        "bin_range": "[0.20, 0.27]",
+        "sample_count": 0,
+        "mean_confidence": 0.2333,
+        "observed_accuracy": 0.0,
+        "calibration_gap": 0.0
+      },
+      {
+        "bin_idx": 5,
+        "bin_range": "[0.27, 0.33]",
+        "sample_count": 0,
+        "mean_confidence": 0.3,
+        "observed_accuracy": 0.0,
+        "calibration_gap": 0.0
+      },
+      {
+        "bin_idx": 6,
+        "bin_range": "[0.33, 0.40]",
+        "sample_count": 0,
+        "mean_confidence": 0.3667,
+        "observed_accuracy": 0.0,
+        "calibration_gap": 0.0
+      },
+      {
+        "bin_idx": 7,
+        "bin_range": "[0.40, 0.47]",
+        "sample_count": 0,
+        "mean_confidence": 0.4333,
+        "observed_accuracy": 0.0,
+        "calibration_gap": 0.0
+      },
+      {
+        "bin_idx": 8,
+        "bin_range": "[0.47, 0.53]",
+        "sample_count": 3,
+        "mean_confidence": 0.5126,
+        "observed_accuracy": 0.6667,
+        "calibration_gap": 0.154
+      },
+      {
+        "bin_idx": 9,
+        "bin_range": "[0.53, 0.60]",
+        "sample_count": 11,
+        "mean_confidence": 0.5662,
+        "observed_accuracy": 0.6364,
+        "calibration_gap": 0.0702
+      },
+      {
+        "bin_idx": 10,
+        "bin_range": "[0.60, 0.67]",
+        "sample_count": 9,
+        "mean_confidence": 0.6398,
+        "observed_accuracy": 0.7778,
+        "calibration_gap": 0.138
+      },
+      {
+        "bin_idx": 11,
+        "bin_range": "[0.67, 0.73]",
+        "sample_count": 16,
+        "mean_confidence": 0.7093,
+        "observed_accuracy": 0.875,
+        "calibration_gap": 0.1657
+      },
+      {
+        "bin_idx": 12,
+        "bin_range": "[0.73, 0.80]",
+        "sample_count": 18,
+        "mean_confidence": 0.7686,
+        "observed_accuracy": 1.0,
+        "calibration_gap": 0.2314
+      },
+      {
+        "bin_idx": 13,
+        "bin_range": "[0.80, 0.87]",
+        "sample_count": 65,
+        "mean_confidence": 0.8396,
+        "observed_accuracy": 0.9692,
+        "calibration_gap": 0.1297
+      },
+      {
+        "bin_idx": 14,
+        "bin_range": "[0.87, 0.93]",
+        "sample_count": 174,
+        "mean_confidence": 0.907,
+        "observed_accuracy": 1.0,
+        "calibration_gap": 0.093
+      },
+      {
+        "bin_idx": 15,
+        "bin_range": "[0.93, 1.00]",
+        "sample_count": 35264,
+        "mean_confidence": 0.9977,
+        "observed_accuracy": 0.9981,
+        "calibration_gap": 0.0004
+      }
+    ],
+    "ece_interpretation": "not informative; see Brier skill"
+  },
+  "test_brier_skill_score": {
+    "base_rate": 0.001884,
+    "base_rate_pct": 0.1884,
+    "bs_reference_climatology": 0.001881,
+    "raw_brier": 0.131093,
+    "raw_bss": -68.7085,
+    "temperature_scaled_brier": 0.130208,
+    "temperature_scaled_bss": -68.2379,
+    "temperature_plus_prior_shift_brier": 0.002217,
+    "temperature_plus_prior_shift_bss": -0.1789,
+    "prior_shift_interpretation": "Prior shift reflects the candidate base rate adjustment (log-odds shift from 45.5% training prevalence to 0.19% test candidate prevalence), not model discrimination skill."
+  },
+  "test_repaired_gradcam_localization": {
+    "pointing_game_hit_rate": 0.0924,
+    "pointing_game_hit_rate_pct": 9.24,
+    "pointing_hits": 11,
+    "total_evaluated": 119,
+    "mean_proxy_sphere_dice": 0.0675,
+    "layer_name": "layer2[-1].conv2 (16x4x4 spatial)"
+  },
+  "gradcam_explainability": {
+    "pointing_game_hit_rate": 0.0886,
+    "pointing_game_hits": 14,
+    "total_test_positives": 158,
+    "mean_proxy_sphere_dice": 0.0444,
+    "dice_label": "proxy (derived from annotated diameter sphere, not manual voxel segmentation)",
+    "elapsed_sec": 39.60816979408264
+  },
+  "test_froc_subset3": {
+    "evaluation_scope": "Official LUNA16 Test Partition (subset 3, N=89 scans, 119 annotated nodules)",
+    "detector_recall_pool400": {
+      "hits": 67,
+      "total_nodules": 119,
+      "sensitivity": 0.563,
+      "sensitivity_pct": 56.3,
+      "wilson_ci_95": [
+        0.4733,
+        0.6488
+      ],
+      "wilson_ci_pct": [
+        47.33,
+        64.88
+      ],
+      "median_centroid_error_mm": 1.37,
+      "p90_centroid_error_mm": 4.12
+    },
+    "headline_validation_frozen_operating_points": {
+      "target_1_0_fp_scan": {
+        "target": 1.0,
+        "threshold": 0.5771,
+        "actual_fp_per_scan": 0.65,
+        "hits": 15,
+        "total_nodules": 119,
+        "sensitivity_pct": 12.61,
+        "wilson_ci_pct": [
+          7.79,
+          19.76
+        ]
+      },
+      "target_2_0_fp_scan": {
+        "target": 2.0,
+        "threshold": 0.4229,
+        "actual_fp_per_scan": 1.8,
+        "hits": 16,
+        "total_nodules": 119,
+        "sensitivity_pct": 13.45,
+        "wilson_ci_pct": [
+          8.45,
+          20.73
+        ]
+      },
+      "target_4_0_fp_scan": {
+        "target": 4.0,
+        "threshold": 0.3237,
+        "actual_fp_per_scan": 3.71,
+        "hits": 16,
+        "total_nodules": 119,
+        "sensitivity_pct": 13.45,
+        "wilson_ci_pct": [
+          8.45,
+          20.73
+        ]
+      }
+    },
+    "exploratory_test_sweeps": {
+      "target_1_0_fp_scan": {
+        "target": 1.0,
+        "threshold": 0.5054,
+        "actual_fp_per_scan": 1.0,
+        "hits": 16,
+        "total_nodules": 119,
+        "sensitivity_pct": 13.45,
+        "wilson_ci_pct": [
+          8.45,
+          20.73
+        ]
+      },
+      "target_2_0_fp_scan": {
+        "target": 2.0,
+        "threshold": 0.4079,
+        "actual_fp_per_scan": 2.0,
+        "hits": 16,
+        "total_nodules": 119,
+        "sensitivity_pct": 13.45,
+        "wilson_ci_pct": [
+          8.45,
+          20.73
+        ]
+      },
+      "target_4_0_fp_scan": {
+        "target": 4.0,
+        "threshold": 0.309,
+        "actual_fp_per_scan": 4.0,
+        "hits": 17,
+        "total_nodules": 119,
+        "sensitivity_pct": 14.29,
+        "wilson_ci_pct": [
+          9.11,
+          21.68
+        ]
+      }
+    }
+  },
+  "validation_session3_stepA_frozen": {
+    "dataset_audit": {
+      "subset0": {
+        "scans": 89,
+        "nodules": 112,
+        "scans_with_nodules": 67,
+        "missing_raw": 0
+      },
+      "subset1": {
+        "scans": 89,
+        "nodules": 128,
+        "scans_with_nodules": 61,
+        "missing_raw": 0
+      },
+      "subset2": {
+        "scans": 89,
+        "nodules": 128,
+        "scans_with_nodules": 56,
+        "missing_raw": 0
+      },
+      "subset3": {
+        "scans": 89,
+        "nodules": 119,
+        "scans_with_nodules": 65,
+        "missing_raw": 0
+      }
+    },
+    "detector_recall_vs_budget": {
+      "50": {
+        "budget": 50,
+        "hits": 33,
+        "total_nodules": 128,
+        "recall": 0.2578,
+        "recall_pct": 25.78,
+        "wilson_ci_95": [
+          0.1899,
+          0.3399
+        ],
+        "wilson_ci_pct": [
+          18.99,
+          33.99
+        ]
+      },
+      "100": {
+        "budget": 100,
+        "hits": 42,
+        "total_nodules": 128,
+        "recall": 0.3281,
+        "recall_pct": 32.81,
+        "wilson_ci_95": [
+          0.2528,
+          0.4134
+        ],
+        "wilson_ci_pct": [
+          25.28,
+          41.34
+        ]
+      },
+      "200": {
+        "budget": 200,
+        "hits": 57,
+        "total_nodules": 128,
+        "recall": 0.4453,
+        "recall_pct": 44.53,
+        "wilson_ci_95": [
+          0.3621,
+          0.5318
+        ],
+        "wilson_ci_pct": [
+          36.21,
+          53.18
+        ]
+      },
+      "400": {
+        "budget": 400,
+        "hits": 81,
+        "total_nodules": 128,
+        "recall": 0.6328,
+        "recall_pct": 63.28,
+        "wilson_ci_95": [
+          0.5466,
+          0.7113
+        ],
+        "wilson_ci_pct": [
+          54.66,
+          71.13
+        ]
+      },
+      "full": {
+        "budget": "full",
+        "hits": 81,
+        "total_nodules": 128,
+        "recall": 0.6328,
+        "recall_pct": 63.28,
+        "wilson_ci_95": [
+          0.5466,
+          0.7113
+        ],
+        "wilson_ci_pct": [
+          54.66,
+          71.13
+        ]
+      }
+    },
+    "validation_candidate_metrics": {
+      "total_candidates": 35600,
+      "evaluated_candidates": 35544,
+      "positives": 81,
+      "ignored": 56,
+      "negatives": 35463,
+      "roc_auc": 0.8968,
+      "average_precision": 0.0152,
+      "brier_raw": 0.1395,
+      "brier_calibrated": 0.1378,
+      "sensitivity_thresh_05": 0.8889,
+      "specificity_thresh_05": 0.8294,
+      "optimal_temperature_T": 2.376,
+      "prior_shift_delta": -5.8995
+    },
+    "operating_points": {
+      "fast_triage_pool100_top20": {
+        "1.0": {
+          "target_fp_per_scan": 1.0,
+          "threshold": 0.5771,
+          "actual_fp_per_scan": 1.0,
+          "fps_total": 89,
+          "hits": 23,
+          "total_nodules": 128,
+          "sensitivity": 0.1797,
+          "sensitivity_pct": 17.97,
+          "wilson_ci_95": [
+            0.1228,
+            0.2552
+          ],
+          "wilson_ci_pct": [
+            12.28,
+            25.52
+          ]
+        },
+        "2.0": {
+          "target_fp_per_scan": 2.0,
+          "threshold": 0.4229,
+          "actual_fp_per_scan": 2.0,
+          "fps_total": 178,
+          "hits": 24,
+          "total_nodules": 128,
+          "sensitivity": 0.1875,
+          "sensitivity_pct": 18.75,
+          "wilson_ci_95": [
+            0.1294,
+            0.2638
+          ],
+          "wilson_ci_pct": [
+            12.94,
+            26.38
+          ]
+        },
+        "4.0": {
+          "target_fp_per_scan": 4.0,
+          "threshold": 0.3237,
+          "actual_fp_per_scan": 4.0,
+          "fps_total": 356,
+          "hits": 25,
+          "total_nodules": 128,
+          "sensitivity": 0.1953,
+          "sensitivity_pct": 19.53,
+          "wilson_ci_95": [
+            0.1359,
+            0.2724
+          ],
+          "wilson_ci_pct": [
+            13.59,
+            27.24
+          ]
+        }
+      },
+      "alternative_pool100_all100": {
+        "1.0": {
+          "target_fp_per_scan": 1.0,
+          "threshold": 0.8583,
+          "actual_fp_per_scan": 1.0,
+          "fps_total": 89,
+          "hits": 19,
+          "total_nodules": 128,
+          "sensitivity": 0.1484,
+          "sensitivity_pct": 14.84,
+          "wilson_ci_95": [
+            0.0971,
+            0.2202
+          ],
+          "wilson_ci_pct": [
+            9.71,
+            22.02
+          ]
+        },
+        "2.0": {
+          "target_fp_per_scan": 2.0,
+          "threshold": 0.7855,
+          "actual_fp_per_scan": 2.0,
+          "fps_total": 178,
+          "hits": 24,
+          "total_nodules": 128,
+          "sensitivity": 0.1875,
+          "sensitivity_pct": 18.75,
+          "wilson_ci_95": [
+            0.1294,
+            0.2638
+          ],
+          "wilson_ci_pct": [
+            12.94,
+            26.38
+          ]
+        },
+        "4.0": {
+          "target_fp_per_scan": 4.0,
+          "threshold": 0.648,
+          "actual_fp_per_scan": 4.0,
+          "fps_total": 356,
+          "hits": 33,
+          "total_nodules": 128,
+          "sensitivity": 0.2578,
+          "sensitivity_pct": 25.78,
+          "wilson_ci_95": [
+            0.1899,
+            0.3399
+          ],
+          "wilson_ci_pct": [
+            18.99,
+            33.99
+          ]
+        }
+      }
+    },
+    "security_hash": "91D214C1B91AC9EAF027E99FF6D615FE5294164DA9E787C99DC12E9F638B4D4A",
+    "elapsed_sec": 408.1
+  },
+  "uncertainty_mc_dropout": {
+    "luna16_candidates": {
+      "luna16_candidates": {
+        "tier_stratification": {
+          "low_uncertainty": {
+            "count": 4766,
+            "error_rate": 0.031892572387746565,
+            "brier": 0.029389381408691406
+          },
+          "moderate_uncertainty": {
+            "count": 388,
+            "error_rate": 0.27061855670103097,
+            "brier": 0.1689973771572113
+          },
+          "high_uncertainty": {
+            "count": 4,
+            "error_rate": 0.25,
+            "brier": 0.1688913106918335
+          },
+          "thresholds": {
+            "tau_low": 0.045,
+            "tau_high": 0.12
+          },
+          "clinical_validation_status": "UNVALIDATED FOR CLINICAL USE - RESEARCH PROTOTYPE ONLY"
+        },
+        "risk_coverage_curve": [
+          {
+            "coverage": 1.0,
+            "retained_candidates": 75950,
+            "retained_positives": 158,
+            "missed_nodules_retained": 56,
+            "nodules_routed_to_clinician": 0,
+            "sensitivity_on_retained": 64.6,
+            "effective_sensitivity": 64.6,
+            "max_sigma_threshold": 0.1842
+          },
+          {
+            "coverage": 0.95,
+            "retained_candidates": 72152,
+            "retained_positives": 154,
+            "missed_nodules_retained": 44,
+            "nodules_routed_to_clinician": 4,
+            "sensitivity_on_retained": 67.5,
+            "effective_sensitivity": 72.2,
+            "max_sigma_threshold": 0.065
+          },
+          {
+            "coverage": 0.9,
+            "retained_candidates": 68355,
+            "retained_positives": 147,
+            "missed_nodules_retained": 35,
+            "nodules_routed_to_clinician": 11,
+            "sensitivity_on_retained": 71.4,
+            "effective_sensitivity": 77.8,
+            "max_sigma_threshold": 0.0461
+          },
+          {
+            "coverage": 0.85,
+            "retained_candidates": 64557,
+            "retained_positives": 138,
+            "missed_nodules_retained": 28,
+            "nodules_routed_to_clinician": 20,
+            "sensitivity_on_retained": 75.4,
+            "effective_sensitivity": 82.3,
+            "max_sigma_threshold": 0.0385
+          },
+          {
+            "coverage": 0.8,
+            "retained_candidates": 60760,
+            "retained_positives": 127,
+            "missed_nodules_retained": 21,
+            "nodules_routed_to_clinician": 31,
+            "sensitivity_on_retained": 79.5,
+            "effective_sensitivity": 86.7,
+            "max_sigma_threshold": 0.031
+          },
+          {
+            "coverage": 0.75,
+            "retained_candidates": 56962,
+            "retained_positives": 115,
+            "missed_nodules_retained": 16,
+            "nodules_routed_to_clinician": 43,
+            "sensitivity_on_retained": 83.5,
+            "effective_sensitivity": 89.9,
+            "max_sigma_threshold": 0.0245
+          },
+          {
+            "coverage": 0.7,
+            "retained_candidates": 53165,
+            "retained_positives": 102,
+            "missed_nodules_retained": 12,
+            "nodules_routed_to_clinician": 56,
+            "sensitivity_on_retained": 88.2,
+            "effective_sensitivity": 92.4,
+            "max_sigma_threshold": 0.0143
+          },
+          {
+            "coverage": 0.6,
+            "retained_candidates": 45570,
+            "retained_positives": 81,
+            "missed_nodules_retained": 6,
+            "nodules_routed_to_clinician": 77,
+            "sensitivity_on_retained": 93.8,
+            "effective_sensitivity": 96.2,
+            "max_sigma_threshold": 0.0058
+          },
+          {
+            "coverage": 0.5,
+            "retained_candidates": 37975,
+            "retained_positives": 59,
+            "missed_nodules_retained": 2,
+            "nodules_routed_to_clinician": 99,
+            "sensitivity_on_retained": 97.2,
+            "effective_sensitivity": 98.7,
+            "max_sigma_threshold": 0.0002
+          }
+        ],
+        "mean_sigma_positives": 0.015233424492180347,
+        "mean_sigma_negatives": 0.014142707921564579,
+        "total_evaluated": 5158,
+        "elapsed_sec": 73.83766412734985
+      },
+      "detector_candidates": {
+        "method": "MC_Dropout_T30",
+        "mean_sigma": 0.0294,
+        "max_sigma": 0.2415,
+        "min_sigma": 0.0001,
+        "tier_counts": {
+          "low": 3254,
+          "moderate": 686,
+          "high": 60
+        }
+      }
+    },
+    "detector_candidates": {
+      "method": "MC_Dropout_T30",
+      "mean_sigma": 0.0298,
+      "max_sigma": 0.2359,
+      "min_sigma": 0.0001,
+      "tier_counts": {
+        "low": 3221,
+        "moderate": 725,
+        "high": 54
+      },
+      "sample_description": "4,000-candidate sample drawn from 5 held-out test scans with candidate pool up to 800 candidates/scan (16 positives, 3,984 negatives).",
+      "tier_breakdown": {
+        "low_uncertainty": {
+          "sigma_range": "< 0.05",
+          "candidates": 3221,
+          "positives": 10,
+          "error_rate": 0.0319
+        },
+        "moderate_uncertainty": {
+          "sigma_range": "0.05 <= sigma < 0.12",
+          "candidates": 725,
+          "positives": 5,
+          "error_rate": 0.2706
+        },
+        "high_uncertainty": {
+          "sigma_range": ">= 0.12",
+          "candidates": 54,
+          "positives": 1,
+          "error_rate": 0.25
+        }
+      }
+    },
+    "test_detector_candidates_all_35560": {
+      "evaluation_scope": "All 35,560 test detector candidates across all 89 test scans (pool ceiling <= 400)",
+      "method": "MC_Dropout_T30",
+      "total_candidates": 35560,
+      "total_positives": 67,
+      "tiers": {
+        "low_uncertainty": {
+          "sigma_range": "< 0.05",
+          "candidates": 27001,
+          "candidates_pct": 75.9,
+          "positives": 44,
+          "error_rate_pct": 11.34
+        },
+        "moderate_uncertainty": {
+          "sigma_range": "0.05 <= sigma < 0.12",
+          "candidates": 8357,
+          "candidates_pct": 23.5,
+          "positives": 23,
+          "error_rate_pct": 30.6
+        },
+        "high_uncertainty": {
+          "sigma_range": ">= 0.12",
+          "candidates": 202,
+          "candidates_pct": 0.6,
+          "positives": 0,
+          "error_rate_pct": 46.04
+        }
+      }
+    }
+  },
+  "benchmark_continuous_reporting": {
+    "timestamp": "2026-11-30T04:31:08Z",
+    "platform": {
+      "os": "win32",
+      "cpu_count": 16,
+      "torch_threads": 8,
+      "device": "cpu"
+    },
+    "data_provenance": {
+      "dataset": "LUNA16 (LIDC-IDRI Grand Challenge Subset 0)",
+      "volume_shape": [
+        197,
+        512,
+        512
+      ],
+      "voxel_count": 51642368,
+      "is_synthetic": false,
+      "scans_evaluated": [
+        "LUNA16-SERIES-01",
+        "LUNA16-SERIES-02"
+      ]
+    },
+    "fast_triage_mode": {
+      "runs": 5,
+      "candidates_reaching_classification": 20,
+      "detector_candidate_pool_evaluated": 100,
+      "standalone_detector_budget_candidates_per_scan": 800,
+      "candidate_budget_distinction_note": "Fast triage classifies top-20 prioritized candidates (top_k=20) to guarantee sub-15s clinical latency (1.23s warm median, 13.4ms classification), whereas standalone Stage 3 evaluation benchmarks recall across up to 800 candidates/scan to characterize detector sensitivity ceiling.",
+      "cold_wall_time_ms": 8320.77,
+      "cold_wall_time_s": 8.321,
+      "cold_stage_timings_ms": {
+        "dicom_qa": 12.27,
+        "preprocessing": 0.79,
+        "segmentation": 340.58,
+        "detection": 7934.39,
+        "classification": 22.28,
+        "calibration": 0.0,
+        "report": 0.01
+      },
+      "median_wall_time_ms": 1277.22,
+      "median_wall_time_s": 1.277,
+      "p95_wall_time_ms": 1769.4,
+      "p95_wall_time_s": 1.769,
+      "median_peak_ram_mb": 827.2,
+      "p95_peak_ram_mb": 846.7,
+      "time_budget_s": 15.0,
+      "budget_compliance_status": "Within Budget",
+      "budget_compliance_percent": 100.0,
+      "stages": {
+        "dicom_qa": {
+          "median_ms": 10.44,
+          "p95_ms": 10.61,
+          "mean_ms": 10.41
+        },
+        "preprocessing": {
+          "median_ms": 0.01,
+          "p95_ms": 258.74,
+          "mean_ms": 64.69
+        },
+        "segmentation": {
+          "median_ms": 82.71,
+          "p95_ms": 100.45,
+          "mean_ms": 82.83
+        },
+        "detection": {
+          "median_ms": 1156.51,
+          "p95_ms": 1379.61,
+          "mean_ms": 1220.92
+        },
+        "classification": {
+          "median_ms": 17.36,
+          "p95_ms": 20.86,
+          "mean_ms": 17.06
+        },
+        "calibration": {
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "mean_ms": 0.0
+        },
+        "report": {
+          "median_ms": 0.01,
+          "p95_ms": 0.01,
+          "mean_ms": 0.01
+        }
+      }
+    },
+    "full_mode": {
+      "wall_time_ms": 16933.15,
+      "wall_time_s": 16.933,
+      "stages_executed": {
+        "radiomics_executed": true,
+        "ensemble_executed": true,
+        "mc_dropout_executed": true
+      },
+      "full_stage_timings_ms": {
+        "dicom_qa": 10.42,
+        "preprocessing": 0.01,
+        "segmentation": 108.39,
+        "detection": 1045.14,
+        "classification": 353.37,
+        "calibration": 0.0,
+        "report": 0.11,
+        "radiomics": 2.45,
+        "ensemble": 0.04,
+        "uncertainty": 15381.06
+      }
+    },
+    "cost_estimation": {
+      "triage_cost_usd_per_scan": 1.7e-05,
+      "cost_rate_basis": "$0.048/CPU-hr"
+    }
+  }
+}
