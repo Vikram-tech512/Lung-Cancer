@@ -67,7 +67,7 @@ docker-up:
 	@echo "     Frontend    →  http://localhost:3000"
 	@echo "     Backend API →  http://localhost:8000/docs"
 	@echo "     Prometheus  →  http://localhost:9090"
-	@echo "     Grafana     →  http://localhost:3001  (admin / lungcancerAI2024)"
+	@echo "     Grafana     →  http://localhost:3001  (admin / [$$GF_SECURITY_ADMIN_PASSWORD])"
 	@echo ""
 
 docker-down:

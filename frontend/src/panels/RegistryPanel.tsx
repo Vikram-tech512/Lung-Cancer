@@ -5,74 +5,21 @@ import { API_BASE } from '../services/api';
 
 export const RegistryPanel: React.FC = () => {
   const [registry, setRegistry] = useState<Record<string, ModelRegistryItem[]>>({});
+  const [registryError, setRegistryError] = useState<string | null>(null);
 
   useEffect(() => {
     fetch(`${API_BASE}/registry`)
-      .then(res => res.json())
-      .then(data => setRegistry(data))
+      .then(res => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then(data => {
+        setRegistry(data);
+        setRegistryError(null);
+      })
       .catch(() => {
-        setRegistry({
-          '3D ResNet-50': [
-            {
-              model_name: '3D ResNet-50',
-              version: 'v1.0.0',
-              stage: 'NOT_TRAINED',
-              architecture: '3D ResNet-50 Bottleneck + MC Dropout (T=30)',
-              input_dimension: '(1, 64, 64, 64)',
-              metrics: { auc_roc: 0.0, sensitivity: 0.0, specificity: 0.0 },
-              created_at: '2026-09-22 13:00:00',
-              notes: 'Primary 3D volumetric classifier. Code implemented.'
-            }
-          ],
-          '3D Swin Transformer': [
-            {
-              model_name: '3D Swin Transformer',
-              version: 'v1.0.0',
-              stage: 'NOT_TRAINED',
-              architecture: 'Swin3D-Tiny (window_size=4x4x4, embed_dim=96)',
-              input_dimension: '(1, 64, 64, 64)',
-              metrics: { auc_roc: 0.0, sensitivity: 0.0, specificity: 0.0 },
-              created_at: '2026-09-22 13:00:00',
-              notes: 'Transformer branch extending 2D ViT research.'
-            }
-          ],
-          'Hybrid CNN-ViT (Phase 4)': [
-            {
-              model_name: 'Hybrid CNN-ViT (Phase 4)',
-              version: 'v1.0.0',
-              stage: 'STAGING',
-              architecture: 'ResNet50 stem + ViT-B/16 gated cross-attention fusion',
-              input_dimension: '(3, 224, 224)',
-              metrics: { auc_roc: 0.942, accuracy: 0.913, f1_score: 0.908 },
-              created_at: '2026-09-22 12:00:00',
-              notes: 'Trained on phase 4 slice dataset (from master_execution_log).'
-            }
-          ],
-          '3D DenseNet-121': [
-            {
-              model_name: '3D DenseNet-121',
-              version: 'v1.0.0',
-              stage: 'NOT_TRAINED',
-              architecture: '3D DenseNet-121 (growth_rate=32, 4 dense blocks)',
-              input_dimension: '(1, 64, 64, 64)',
-              metrics: { auc_roc: 0.0 },
-              created_at: '2026-09-22 13:00:00',
-              notes: 'High-parameter-efficiency volumetric baseline.'
-            }
-          ],
-          'Radiomics XGBoost': [
-            {
-              model_name: 'Radiomics XGBoost',
-              version: 'v1.0.0',
-              stage: 'NOT_TRAINED',
-              architecture: 'XGBoost (107 IBSI features + SHAP tree explainer)',
-              input_dimension: '(107,)',
-              metrics: { auc_roc: 0.0 },
-              created_at: '2026-09-22 13:00:00',
-              notes: 'Quantitative feature baseline.'
-            }
-          ]
-        });
+        setRegistry({});
+        setRegistryError('Backend registry unavailable — connect to /api/v2/registry to inspect trained checkpoints.');
       });
   }, []);
 
@@ -85,7 +32,16 @@ export const RegistryPanel: React.FC = () => {
         <p style={{ color: '#94a3b8', fontSize: '14px', marginTop: '6px' }}>
           Production artifacts, input tensor dimensions, operational stages, and validation lineage.
         </p>
+        <p style={{ color: '#64748b', fontSize: '12px', marginTop: '4px' }}>
+          Source: <code>backend/experiments/models_registry.json</code>
+        </p>
       </div>
+
+      {registryError && (
+        <div className="glass-panel" style={{ padding: '16px', marginBottom: '20px', color: '#f87171', fontSize: '13px' }}>
+          {registryError}
+        </div>
+      )}
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: '20px' }}>
         {Object.entries(registry).flatMap(([_, versions]) => versions).map((m, idx) => {

@@ -1,7 +1,7 @@
 # Lung Cancer AI Research Platform — v2.0
 
-A **clinical-grade, full-stack AI platform** for volumetric thoracic CT analysis.
-Built with 3D Deep Learning (UNet3D, nnUNet, RetinaNet3D, ResNet3D, DenseNet3D, Swin Transformer 3D),
+A **research-use-only (RUO), full-stack AI platform** for volumetric thoracic CT analysis (not a certified medical device).
+Built with 3D Deep Learning (UNet3D, nnUNet, ResNet3D, DenseNet3D, Swin Transformer 3D),
 IBSI-compliant Radiomics, Multimodal Ensemble learning, Explainable AI (3D Grad-CAM, Integrated Gradients,
 Attention Rollout), Monte Carlo Dropout uncertainty estimation, and a **full observability stack**
 (Prometheus + Grafana).
@@ -36,11 +36,11 @@ Lung Cancer/
 │   │   │
 │   │   ├── stages/                     # Individual stage runners
 │   │   │   ├── __init__.py
-│   │   │   ├── detection.py            # Stage 3: RetinaNet3D nodule detection
+│   │   │   ├── detection.py            # Stage 3: Multi-scale LoG/DoG heuristic candidate detection
 │   │   │   ├── classification.py       # Stage 4: ResNet3D / DenseNet3D / SwinTransformer3D
 │   │   │   ├── ensemble.py             # Stage 6: Multimodal fusion (DL+Radiomics+Clinical)
 │   │   │   ├── xai.py                  # Stage 7: Grad-CAM + IG + Attention Rollout
-│   │   │   └── report.py               # Stage 10: Clinical JSON report (Lung-RADS)
+│   │   │   └── report.py               # Stage 10: Structured JSON report (Lung-RADS not auto-assigned)
 │   │   │
 │   │   ├── data/                       # Data pipeline utilities
 │   │   │   ├── __init__.py
@@ -70,7 +70,7 @@ Lung Cancer/
 │   ├── models/                         # 3D Neural Network Architectures
 │   │   ├── classification/             # ResNet3D-50, DenseNet3D-121, SwinTransformer3D
 │   │   ├── segmentation/               # 3D U-Net, nnU-Net wrapper
-│   │   ├── detection/                  # 3D RetinaNet nodule detector
+│   │   ├── detection/                  # Package namespace (Stage 3 uses heuristic LoG/DoG)
 │   │   ├── radiomics/                  # PyRadiomics extractor, XGBoost, Random Forest
 │   │   └── ensemble/                   # Multimodal Ensemble Engine
 │   │
@@ -113,7 +113,7 @@ Lung Cancer/
 ├── lung_cancer_segmentation/           # Standalone segmentation benchmark module
 ├── lung-cancer-ai/                     # Full AI monorepo variant
 ├── data/                               # CT datasets (LIDC-IDRI, LUNA16)
-├── checkpoints/                        # Model weight files (.pt / .pth)
+├── checkpoints_3d/                     # Model weight files (.pt / .pth)
 ├── results/                            # XAI heatmaps, clinical reports, radiomics cache
 ├── logs/                               # Structured JSON log files (rotating 10MB × 5)
 ├── docker-compose.yml                  # ★ Full stack: backend+frontend+Prometheus+Grafana
@@ -136,7 +136,7 @@ docker-compose up --build -d
 | Frontend   | http://localhost:3000                        |
 | Backend API (Swagger) | http://localhost:8000/docs      |
 | Prometheus | http://localhost:9090                        |
-| Grafana    | http://localhost:3001  (admin / lungcancerAI2024) |
+| Grafana    | http://localhost:3001 (auth via `GF_SECURITY_ADMIN_PASSWORD`) |
 
 ---
 
@@ -155,7 +155,7 @@ Or use the Makefile:
 ```bash
 make install          # install all Python deps
 make dev-backend      # hot-reload FastAPI on :8000
-make dev-frontend     # Vite dev server on :5173
+make dev-frontend     # Vite dev server on :3000
 make docker-up        # full observability stack
 ```
 
@@ -207,7 +207,7 @@ The `PipelineOrchestrator` runs 11 stages as an async DAG:
 |---|-------|--------|
 | 0 | DICOM QA | `dicom/validator.py` |
 | 1 | CT Preprocessing | `preprocessing/ct_pipeline.py` |
-| 2 | Segmentation | `segmentation/inference.py` |
+| 2 | Segmentation | `segmentation/morphology.py` |
 | 3 | Detection | `pipeline/stages/detection.py` |
 | 4 | Classification | `pipeline/stages/classification.py` |
 | 5 | Radiomics | `pipeline/radiomics/pipeline.py` |
@@ -215,7 +215,7 @@ The `PipelineOrchestrator` runs 11 stages as an async DAG:
 | 7 | XAI | `pipeline/stages/xai.py` |
 | 8 | Uncertainty | `uncertainty/mc_dropout.py` |
 | 9 | Calibration | `calibration/temperature_scaling.py` |
-| 10 | Report | `pipeline/stages/report.py` (Lung-RADS) |
+| 10 | Report | `pipeline/stages/report.py` (Lung-RADS `null`; radiologist-assigned) |
 
 Usage:
 ```python
@@ -237,21 +237,19 @@ print(report.to_dict())
 5. **Robustness Benchmark** — Automated stress-testing against photon noise, motion artifacts, and slice decimation
 6. **Centralised Observability** — Structured JSON logs → Prometheus metrics → Grafana dashboards (auto-provisioned)
 7. **Statistical Evaluation** — Bootstrap AUC CI, McNemar's test, Fast DeLong paired AUC comparison
-8. **Lung-RADS Classification** — Automated categorisation (1 → 4X) with clinical recommendations
+8. **Structured Reporting** — Radiologist-assigned Lung-RADS categories (1 → 4X; never auto-assigned by AI) with clinical notes
 
 ---
 
-## Model Test Results
+## Architecture & Unit Smoke Tests
 
-```
-UNet3D              (Volumetric Segmentation)          → PASS
-ResNet3D-50         (Volumetric Classification)        → PASS
-DenseNet3D-121      (Dense Feature Re-use)             → PASS
-SwinTransformer3D   (Shifted-Window Attention)         → PASS
-MultimodalEnsemble  (DL + Radiomics + Clinical)        → PASS
-PipelineOrchestrator (Full 11-stage async DAG)         → PASS
-CalibrationEvaluator (ECE / Brier / Reliability)       → PASS
-CurveGenerator       (ROC + Bootstrap CI)              → PASS
-StatisticalTests     (McNemar + DeLong AUC)            → PASS
-RadiomicsPipeline    (IBSI + SQLite cache)             → PASS
+The following test suites verify tensor shapes, pipeline interfaces, and configuration contracts (trained weights are required for model inference; otherwise stages return `UNAVAILABLE`):
+
+```text
+UNet3D               (Volumetric Segmentation)          -> unit smoke test
+ResNet3D-50          (Volumetric Classification)        -> unit smoke test
+DenseNet3D-121       (Dense Feature Re-use)             -> unit smoke test
+SwinTransformer3D    (Shifted-Window Attention)         -> unit smoke test
+MultimodalEnsemble   (DL + Radiomics + Clinical)        -> unit smoke test
+PipelineOrchestrator (Full 11-stage async DAG)          -> unit smoke test
 ```
