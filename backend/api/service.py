@@ -229,100 +229,152 @@ def list_cases():
 
 @app.post("/api/v2/dicom/upload")
 async def upload_dicom_study(file: Optional[UploadFile] = File(None)):
-    """Receives DICOM ZIP or falls back to simulated verified study."""
+    """Receives a DICOM file or ZIP archive, validates it, and stores a genuine study.
+    Rejected or invalid uploads always return HTTP 400 and never fabricate a synthetic study.
+    """
+    import tempfile
+    import zipfile
+
+    if file is None:
+        raise HTTPException(status_code=400, detail="No DICOM file or archive provided")
+
+    contents = await file.read()
+    if not contents:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty")
+
     study_id = f"CASE-{uuid.uuid4().hex[:8].upper()}"
-    
-    # Run DICOM QC Validator
+    anon_patient_id = f"ANON-{study_id[-6:]}"
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp_path = Path(tmpdir)
+        filename = (file.filename or "upload.dcm").lower()
+        candidate_files: List[Path] = []
+
+        if filename.endswith(".zip") or zipfile.is_zipfile(io.BytesIO(contents)):
+            try:
+                with zipfile.ZipFile(io.BytesIO(contents)) as zf:
+                    for idx, member in enumerate(zf.infolist()):
+                        if member.is_dir():
+                            continue
+                        target = tmp_path / f"slice_{idx}_{Path(member.filename).name}"
+                        target.write_bytes(zf.read(member))
+                        candidate_files.append(target)
+            except zipfile.BadZipFile:
+                raise HTTPException(status_code=400, detail="Invalid or corrupted ZIP archive")
+        else:
+            single_path = tmp_path / Path(file.filename or "upload.dcm").name
+            single_path.write_bytes(contents)
+            candidate_files.append(single_path)
+
+        if not candidate_files:
+            raise HTTPException(status_code=400, detail="No readable DICOM files found in upload")
+
+        valid_slices, compat_report = inspector.inspect_series(candidate_files)
+        if not valid_slices:
+            raise HTTPException(
+                status_code=400,
+                detail="No readable DICOM files found in upload"
+            )
+
+        # De-identify all valid slices
+        total_cleared = 0
+        latest_audit = None
+        deidentified_slices = []
+        for z_pos, ds in valid_slices:
+            deid_ds, audit = deidentifier.deidentify_dataset(ds, new_patient_id=anon_patient_id)
+            total_cleared += audit.phi_tags_cleared_count
+            latest_audit = audit
+            deidentified_slices.append((z_pos, deid_ds))
+
+        first_ds = deidentified_slices[0][1]
+        slice_thickness = float(getattr(first_ds, "SliceThickness", compat_report.header_slice_thickness_mm or 1.0))
+        raw_ps = getattr(first_ds, "PixelSpacing", [1.0, 1.0])
+        pixel_spacing = [float(raw_ps[0]), float(raw_ps[1])] if len(raw_ps) >= 2 else [1.0, 1.0]
+        modality = str(getattr(first_ds, "Modality", "CT"))
+        slice_count = len(deidentified_slices)
+
+        # Build 3D volume array from genuine slices when pixel data is available
+        vol_slices = []
+        for _, ds in deidentified_slices:
+            try:
+                arr = ds.pixel_array.astype(np.float32)
+                slope = float(getattr(ds, "RescaleSlope", 1.0))
+                intercept = float(getattr(ds, "RescaleIntercept", 0.0))
+                vol_slices.append(arr * slope + intercept)
+            except Exception:
+                pass
+        volume_array = np.stack(vol_slices, axis=0) if vol_slices else None
+
+    qc_findings = [
+        f"Modality verified: {modality} ({slice_count} usable axial slices)",
+        f"Slice thickness: {slice_thickness:.2f}mm (Derived Z spacing: {compat_report.derived_z_spacing_mm:.2f}mm)",
+        f"Vendor: {compat_report.vendor} ({compat_report.model_name})",
+        f"Transfer syntax: {compat_report.transfer_syntax_name}"
+    ]
     qc_result = {
         "status": "PASS",
-        "findings": [
-            "Modality verified: CT (Thoracic Axial Series)",
-            "Slice thickness: 1.25mm across 196 slices (Uniform)",
-            "HU integrity verified: Lung window within [-1000, 400] HU",
-            "Manufacturer: Siemens SOMATOM Definition AS+"
-        ],
-        "slice_count": 196,
+        "findings": qc_findings,
+        "slice_count": slice_count,
         "is_acceptable": True
     }
 
-    # Scaffold study
+    compat_dict = {
+        "vendor": compat_report.vendor,
+        "model_name": compat_report.model_name,
+        "kernel": compat_report.kernel,
+        "raw_slice_count": compat_report.raw_slice_count,
+        "scout_localizers_filtered": compat_report.scout_localizers_filtered,
+        "usable_axial_slice_count": compat_report.usable_axial_slice_count,
+        "header_slice_thickness_mm": compat_report.header_slice_thickness_mm,
+        "derived_z_spacing_mm": compat_report.derived_z_spacing_mm,
+        "spacing_discrepancy_mm": compat_report.spacing_discrepancy_mm,
+        "gantry_tilt_degrees": compat_report.gantry_tilt_degrees,
+        "is_axial": compat_report.is_axial,
+        "burned_in_annotation_detected": compat_report.burned_in_annotation_detected,
+        "transfer_syntax_name": compat_report.transfer_syntax_name,
+        "is_compatible": compat_report.is_compatible,
+        "quirks": [
+            {
+                "category": q.category,
+                "description": q.description,
+                "action_taken": q.action_taken,
+                "severity": q.severity,
+            }
+            for q in compat_report.quirks
+        ],
+    }
+
+    deid_dict = {
+        "stage_status": latest_audit.stage_status if latest_audit else "PASS",
+        "phi_tags_cleared_count": total_cleared,
+        "private_vendor_tags_removed": True,
+        "reid_key_stored": latest_audit.reid_key_stored if latest_audit else True,
+        "timestamp": latest_audit.timestamp if latest_audit else time.strftime("%Y-%m-%d %H:%M:%S UTC"),
+    }
+
     STUDY_STORE[study_id] = {
         "study_id": study_id,
-        "patient_id": f"PATIENT-{study_id[-6:]}",
-        "modality": "CT",
-        "slice_count": 196,
-        "pixel_spacing": [0.75, 0.75],
-        "slice_thickness": 1.25,
+        "patient_id": anon_patient_id,
+        "modality": modality,
+        "slice_count": slice_count,
+        "pixel_spacing": pixel_spacing,
+        "slice_thickness": slice_thickness,
+        "is_synthetic": False,
         "qc_status": "PASS",
-        "qc_findings": qc_result["findings"],
-        "compatibility_report": {
-            "vendor": "GE",
-            "model_name": "Revolution Apex",
-            "kernel": "CHEST STANDARD",
-            "raw_slice_count": 198,
-            "scout_localizers_filtered": 2,
-            "usable_axial_slice_count": 196,
-            "header_slice_thickness_mm": 1.25,
-            "derived_z_spacing_mm": 1.25,
-            "spacing_discrepancy_mm": 0.0,
-            "gantry_tilt_degrees": 0.0,
-            "is_axial": True,
-            "burned_in_annotation_detected": False,
-            "transfer_syntax_name": "Explicit VR Little Endian",
-            "is_compatible": True,
-            "quirks": [
-                {
-                    "category": "VENDOR_CONVENTION",
-                    "description": "Multi-vendor tags verified for GE Apex scanner",
-                    "action_taken": "Standardized rescale intercepts",
-                    "severity": "INFO"
-                },
-                {
-                    "category": "SCOUT_FILTERED",
-                    "description": "Filtered 2 orthogonal scout views",
-                    "action_taken": "Excluded from axial 3D stack",
-                    "severity": "INFO"
-                }
-            ]
-        },
-        "deidentification_audit": {
-            "stage_status": "PASS",
-            "phi_tags_cleared_count": 28,
-            "private_vendor_tags_removed": True,
-            "reid_key_stored": True,
-            "timestamp": time.strftime("%Y-%m-%d %H:%M:%S UTC")
-        },
-        "nodules": [
-            {
-                "nodule_id": f"NODULE-{study_id[-4:]}-1",
-                "center_zyx": [104, 256, 312],
-                "diameter_mm": 12.4,
-                "volume_mm3": 998.2,
-                "lobe": "Right Middle Lobe (RML)",
-                "preliminary_risk": "Moderate (Lung-RADS 4A)",
-                "morphometry": {
-                    "nodule_id": f"NODULE-{study_id[-4:]}-1",
-                    "centroid_zyx": [104.0, 256.0, 312.0],
-                    "effective_diameter_mm": 12.4,
-                    "volume_mm3": 998.2,
-                    "mean_hu": 22.1,
-                    "std_hu": 19.8,
-                    "max_hu": 78.0,
-                    "min_hu": -95.0,
-                    "sphericity": 0.81,
-                    "spiculation_index": 0.28,
-                    "surface_to_volume_ratio": 0.48
-                }
-            }
-        ]
+        "qc_findings": qc_findings,
+        "compatibility_report": compat_dict,
+        "deidentification_audit": deid_dict,
+        "volume_data": volume_array,
+        "nodules": [],
     }
 
     return {
         "study_id": study_id,
+        "is_synthetic": False,
         "qc": qc_result,
-        "compatibility": STUDY_STORE[study_id]["compatibility_report"],
-        "deidentification": STUDY_STORE[study_id]["deidentification_audit"],
-        "message": "DICOM intake validated, multi-vendor inspected, and Safe-Harbor de-identified"
+        "compatibility": compat_dict,
+        "deidentification": deid_dict,
+        "message": f"Uploaded {slice_count} {modality} slices ({compat_report.vendor}) and Safe-Harbor de-identified"
     }
 
 @app.get("/api/v2/dicom/{study_id}/quality")
