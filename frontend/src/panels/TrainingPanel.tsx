@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Play, Cpu, RefreshCw, Terminal, Layers, Zap, Database } from 'lucide-react';
+import { getWsUrl } from '../services/api';
 
 type LogLine = {
   text: string;
@@ -101,7 +102,7 @@ export const TrainingPanel: React.FC = () => {
 
   const tryWebSocket = (rid: string) => {
     try {
-      const wsUrl = `ws://localhost:8000/api/v2/ws/training/${encodeURIComponent(rid)}`;
+      const wsUrl = getWsUrl(`/ws/training/${encodeURIComponent(rid)}`);
       const socket = new WebSocket(wsUrl);
       setWs(socket);
 

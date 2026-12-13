@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ShieldAlert, Activity, BarChart2, Eye, ZoomIn, Layers } from 'lucide-react';
 import { VerdictResult } from '../types';
+import { API_BASE } from '../services/api';
 
 interface VerdictPanelProps {
   noduleId: string;
@@ -30,7 +31,7 @@ function HeatmapCanvas({
     const H = canvas.height;
 
     // Attempt to fetch from API
-    fetch(`/api/v2/xai/${noduleId}/${method}`)
+    fetch(`${API_BASE}/xai/${noduleId}/${method}`)
       .then(res => res.json())
       .then((data: { heatmap_matrix: number[][] }) => {
         renderHeatmap(ctx, W, H, data.heatmap_matrix, method);
@@ -209,7 +210,7 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({ noduleId }) => {
 
   useEffect(() => {
     setLoading(true);
-    fetch(`/api/v2/classify/${noduleId}`, { method: 'POST' })
+    fetch(`${API_BASE}/classify/${noduleId}`, { method: 'POST' })
       .then(res => res.json())
       .then(data => { setVerdict(data); setLoading(false); })
       .catch(() => {

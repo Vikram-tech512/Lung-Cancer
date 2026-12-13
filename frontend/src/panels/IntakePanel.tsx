@@ -1,5 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { Upload, CheckCircle2, FileArchive, ArrowRight, ShieldCheck, Sparkles, FolderOpen, AlertCircle } from 'lucide-react';
+import { API_BASE } from '../services/api';
 
 interface IntakePanelProps {
   onStudyLoaded: (studyId: string) => void;
@@ -28,7 +29,7 @@ export const IntakePanel: React.FC<IntakePanelProps> = ({ onStudyLoaded }) => {
         formData.append('file', fileObj);
       }
       
-      const res = await fetch('/api/v2/dicom/upload', {
+      const res = await fetch(`${API_BASE}/dicom/upload`, {
         method: 'POST',
         body: fileObj ? formData : undefined
       });

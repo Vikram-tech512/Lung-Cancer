@@ -11,8 +11,19 @@
  * In local dev, falls back to relative '/api/v2' (proxied by Vite to localhost:8000).
  */
 export const API_BASE = import.meta.env.VITE_API_BASE_URL
-  ? `${import.meta.env.VITE_API_BASE_URL}/api/v2`
+  ? `${import.meta.env.VITE_API_BASE_URL.replace(/\/+$/, '')}/api/v2`
   : '/api/v2';
+
+export function getWsUrl(path: string): string {
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  if (import.meta.env.VITE_API_BASE_URL) {
+    const base = import.meta.env.VITE_API_BASE_URL.replace(/\/+$/, '');
+    const wsBase = base.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:');
+    return `${wsBase}/api/v2${normalizedPath}`;
+  }
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${window.location.host}/api/v2${normalizedPath}`;
+}
 
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Upload, Database, Eye, Activity, Wifi, WifiOff, Sparkles, BrainCircuit, Cpu
 } from 'lucide-react';
+import { API_BASE } from './services/api';
 
 import { WorkstationPanel } from './panels/WorkstationPanel';
 import { AIAnalysisPanel }  from './panels/AIAnalysisPanel';
@@ -22,8 +23,9 @@ export const App: React.FC = () => {
   useEffect(() => {
     const checkHealth = async () => {
       try {
-        const r = await fetch('/api/v2/health', { signal: AbortSignal.timeout(2500) });
-        setApiOnline(r.ok);
+        const r = await fetch(`${API_BASE}/health`, { signal: AbortSignal.timeout(2500) });
+        const contentType = r.headers.get('content-type') || '';
+        setApiOnline(r.ok && contentType.includes('application/json'));
       } catch {
         setApiOnline(false);
       }
