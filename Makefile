@@ -77,13 +77,7 @@ docker-logs:
 	$(DOCKER) logs -f backend
 
 # ─── AWS CloudFront Deployment ──────────────────────────────────────────────
-deploy-cloudfront:
-	powershell -ExecutionPolicy Bypass -File deploy/deploy-cloudfront.ps1
-
 # ─── Zoho Catalyst Deployment ────────────────────────────────────────────────
-deploy-zoho:
-	powershell -ExecutionPolicy Bypass -File deploy/deploy-zoho.ps1
-
 # ─── Monitoring ──────────────────────────────────────────────────────────────
 generate-dashboard:
 	$(PYTHON) -c "from backend.monitoring.grafana import generate_dashboard; generate_dashboard('deploy/grafana/provisioning/dashboards')"
