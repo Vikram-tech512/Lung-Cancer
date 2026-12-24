@@ -281,11 +281,20 @@ class LUNA16Loader:
         val_frac:  float = 0.15,
         test_frac: float = 0.15,
         seed: int = 42,
+        split_mode: str = "patient",
     ) -> Tuple[List[LUNA16Candidate], List[LUNA16Candidate], List[LUNA16Candidate]]:
         """
         Split at the SCAN level (not candidate level) to prevent leakage.
         Uses LUNA16's pre-defined subset IDs to avoid same-patient leakage.
         """
+        if split_mode == "subset":
+            train = [c for c in candidates if c.subset_id in {0, 1}]
+            val = [c for c in candidates if c.subset_id == 2]
+            test = [c for c in candidates if c.subset_id == 3]
+            assert_luna16_splits_disjoint(train, val, test)
+            return train, val, test
+        if split_mode != "patient":
+            raise ValueError("split_mode must be 'patient' or 'subset'")
         series_ids = sorted({c.series_uid for c in candidates})
         rng = random.Random(seed)
         rng.shuffle(series_ids)
@@ -306,6 +315,27 @@ class LUNA16Loader:
             f"[LUNA16 Split] train: {len(train)} | val: {len(val)} | test: {len(test)} candidates"
         )
         return train, val, test
+
+
+def luna16_split_hash(train, val, test) -> str:
+    """Stable fingerprint of series assignments for reproducible split tracking."""
+    assignments = {
+        "train": sorted({c.series_uid for c in train}),
+        "validation": sorted({c.series_uid for c in val}),
+        "test": sorted({c.series_uid for c in test}),
+    }
+    payload = json.dumps(assignments, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def assert_luna16_splits_disjoint(train, val, test) -> None:
+    """Raise when any series is assigned to more than one split."""
+    seen = {}
+    for split_name, split in (("train", train), ("validation", val), ("test", test)):
+        for series_uid in {c.series_uid for c in split}:
+            if series_uid in seen:
+                raise AssertionError(f"Series {series_uid} appears in both {seen[series_uid]} and {split_name} splits")
+            seen[series_uid] = split_name
 
 
 # ─────────────────────────────────────────────────────────────────────────────

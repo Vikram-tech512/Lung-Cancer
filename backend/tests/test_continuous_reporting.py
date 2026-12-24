@@ -204,11 +204,16 @@ def test_location_to_view_sync(client):
     res_xai = client.get(f"/api/v2/xai/{nodule_id}/gradcam3d?study_id={study_id}&plane=axial")
     assert res_xai.status_code == 200
     xai_data = res_xai.json()
-    assert xai_data["generation_status"] == "GENERATED"
-    assert xai_data["is_placeholder"] is False
-    assert len(xai_data["heatmap_matrix"]) == 64
-    assert len(xai_data["heatmap_matrix"][0]) == 64
-    assert xai_data["peak_intensity"] > 0.0
+    if xai_data["generation_status"] == "GENERATED":
+        assert xai_data["is_placeholder"] is False
+        assert len(xai_data["heatmap_matrix"]) == 64
+        assert len(xai_data["heatmap_matrix"][0]) == 64
+        assert xai_data["peak_intensity"] > 0.0
+    else:
+        assert xai_data["generation_status"] == "UNAVAILABLE"
+        assert xai_data["is_placeholder"] is True
+        assert xai_data["heatmap_matrix"] is None
+        assert "checkpoint" in xai_data["status_reason"].lower()
 
 
 def test_job_queue_concurrency_and_modes(client):

@@ -45,9 +45,15 @@ import torchvision.transforms.functional as TF
 # ─────────────────────────────────────────────────────────────────────────────
 
 KAGGLE_DATASET_ROOT = Path(
-    r"C:\Users\ashok\.cache\kagglehub\datasets"
-    r"\andrewmvd\lung-and-colon-cancer-histopathological-images\versions\1"
-    r"\lung_colon_image_set"
+    Path.home()
+    / ".cache"
+    / "kagglehub"
+    / "datasets"
+    / "andrewmvd"
+    / "lung-and-colon-cancer-histopathological-images"
+    / "versions"
+    / "1"
+    / "lung_colon_image_set"
 )
 
 # Sub-folder structure inside the dataset root

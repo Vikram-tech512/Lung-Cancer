@@ -70,6 +70,13 @@ class IntegratedGradients3D:
         avg_grads = torch.mean(all_grads, dim=0, keepdim=True)  # (1, 1, D, H, W)
         integrated_grad = delta * avg_grads  # (1, 1, D, H, W)
 
+        with torch.no_grad():
+            output_delta = (
+                self.model(input_tensor)[:, target_class]
+                - self.model(baseline)[:, target_class]
+            ).sum()
+        completeness_delta = float((integrated_grad.sum() - output_delta).detach().cpu())
+
         attr_vol = integrated_grad.squeeze().cpu().numpy()
         # Normalization: keep positive and negative attributions or absolute magnitude
         abs_attr = np.abs(attr_vol)
@@ -85,6 +92,8 @@ class IntegratedGradients3D:
             "mip_axial": mip_axial,
             "mip_coronal": mip_coronal,
             "mip_sagittal": mip_sagittal,
+            "completeness_delta": completeness_delta,
+            "completeness_note": "Numerical completeness residual: attribution sum minus model output difference.",
             "method": "Integrated Gradients (3D)",
             "disclaimer": "MODEL ATTRIBUTION — NOT CLINICAL EVIDENCE. Research Use Only."
         }

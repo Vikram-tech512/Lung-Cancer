@@ -25,7 +25,7 @@ import numpy as np
 from pathlib import Path
 from typing import List, Dict, Any, Optional
 
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException, BackgroundTasks, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, BackgroundTasks, WebSocket, WebSocketDisconnect, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
@@ -72,6 +72,8 @@ app.add_middleware(
 # In-memory session stores for demonstrations and multi-panel state
 STUDY_STORE: Dict[str, Dict[str, Any]] = {}
 TASK_STORE: Dict[str, Dict[str, Any]] = {}
+REVIEW_STORE: Dict[str, List[Dict[str, Any]]] = {}
+USAGE_STORE: Dict[str, Dict[str, Any]] = {}
 
 tracker = ExperimentTracker(tracking_dir="experiments_log")
 registry = ModelRegistry(registry_file="models_registry.json")
@@ -198,6 +200,170 @@ def _seed_demo_case():
 _seed_demo_case()
 
 # --- Endpoints ---
+
+def get_anatomical_lobe_from_zyx(z, y, x, max_z: int = 196) -> str:
+    """Coarse lobe estimate from normalized axial position and patient-side x."""
+    unavailable = "Lobe localization unavailable"
+    try:
+        z, y, x, max_z = float(z), float(y), float(x), int(max_z)
+        if max_z <= 1:
+            return unavailable + " (2D slice only; volumetric series required)"
+        if not all(np.isfinite(v) for v in (z, y, x)) or z < 0 or z >= max_z or y < 0 or y > 511 or x < 0 or x > 511:
+            return unavailable
+    except (TypeError, ValueError, OverflowError):
+        return unavailable
+    if z < max_z * 0.27:
+        return "Right Upper Lobe (RUL)" if x < 256 else "Left Upper Lobe (LUL)"
+    if x < 256:
+        if y < 205:
+            return "Right Upper Lobe (RUL)"
+        if y < 330:
+            return "Right Middle Lobe (RML)"
+        return "Right Lower Lobe (RLL)"
+    if y < 205:
+        return "Left Upper Lobe (LUL)"
+    if y < 330:
+        return "Lingula (LUL)"
+    return "Left Lower Lobe (LLL)"
+
+
+def locate_nodule(nodule_id: str, study_id: Optional[str] = None) -> Dict[str, Any]:
+    studies = [STUDY_STORE[study_id]] if study_id in STUDY_STORE else STUDY_STORE.values()
+    for study in studies:
+        for nodule in study.get("nodules", []):
+            if nodule.get("nodule_id") == nodule_id:
+                center = nodule.get("center_zyx", nodule.get("centroid_zyx", [0, 0, 0]))
+                radius = max(1, int(round(float(nodule.get("diameter_mm", 6)) / 2)))
+                return {"found": True, "study_id": study["study_id"], "nodule_id": nodule_id,
+                        "source": "detector", "centroid_voxel": center,
+                        "bbox_voxel": [[max(0, int(v) - radius), int(v) + radius] for v in center],
+                        "diameter_mm": float(nodule.get("diameter_mm", 6))}
+    return {"found": False, "nodule_id": nodule_id, "source": "unavailable"}
+
+
+@app.get("/api/v2/study/{study_id}/slice/{slice_index}")
+def study_slice(study_id: str, slice_index: int, window: str = "lung"):
+    study = STUDY_STORE.get(study_id)
+    if study is None:
+        raise HTTPException(404, "Study not found")
+    from backend.dicom.volume_manager import StudyVolume, volume_manager
+    vol = volume_manager.get_volume(study_id, study)
+    index = int(np.clip(slice_index, 0, vol.total_slices - 1))
+    return {"study_id": study_id, "slice_index": slice_index, "status": "available",
+            "slice_hash": vol.get_slice_hash("axial", index),
+            "image_url": f"/api/v2/study/{study_id}/slice/{index}/image?window={window}",
+            "width": vol.width, "height": vol.height, "window": window}
+
+
+@app.get("/api/v2/study/{study_id}/slice/{slice_index}/image")
+def study_slice_image(study_id: str, slice_index: int, window: str = "lung"):
+    study = STUDY_STORE.get(study_id)
+    if study is None:
+        raise HTTPException(404, "Study not found")
+    from backend.dicom.volume_manager import volume_manager
+    vol = volume_manager.get_volume(study_id, study)
+    return Response(vol.render_slice_png("axial", slice_index, window), media_type="image/png")
+
+
+@app.get("/api/v2/study/{study_id}/voxel_hu")
+def study_voxel_hu(study_id: str, z: int, y: int, x: int):
+    study = STUDY_STORE.get(study_id)
+    if study is None:
+        raise HTTPException(404, "Study not found")
+    from backend.dicom.volume_manager import volume_manager
+    vol = volume_manager.get_volume(study_id, study)
+    return {"study_id": study_id, "z": z, "y": y, "x": x, "hu": vol.get_voxel_hu(z, y, x)}
+
+
+@app.post("/api/v2/jobs")
+def create_job(study_id: str = Form(...), mode: str = Form("fast_triage")):
+    if study_id not in STUDY_STORE:
+        raise HTTPException(404, "Study not found")
+    if mode not in {"fast_triage", "full"}:
+        raise HTTPException(400, "mode must be fast_triage or full")
+    from backend.pipeline.job_queue import job_queue
+    job = job_queue.enqueue_sync(study_id, mode)
+    return job.to_dict()
+
+
+@app.get("/api/v2/jobs/{job_id}")
+def read_job(job_id: str):
+    from backend.pipeline.job_queue import job_queue
+    job = job_queue.get_job(job_id)
+    if job is None:
+        raise HTTPException(404, "Job not found")
+    return job.to_dict()
+
+
+@app.get("/api/v2/study/{study_id}/usage")
+def study_usage(study_id: str):
+    study = STUDY_STORE.get(study_id)
+    if study is None:
+        raise HTTPException(404, "Study not found")
+    if study_id not in USAGE_STORE:
+        from backend.dicom.volume_manager import volume_manager
+        from backend.monitoring.metering import ScanMeter
+        vol = volume_manager.get_volume(study_id, study)
+        meter = ScanMeter(study_id)
+        meter.record_input_voxels(int(np.prod(vol.shape)))
+        USAGE_STORE[study_id] = meter.finalize().to_dict()
+    return USAGE_STORE[study_id]
+
+
+@app.post("/api/v2/findings/{nodule_id}/review")
+def review_finding(nodule_id: str, payload: Dict[str, Any]):
+    if payload.get("action") not in {"accept", "reject", "adjust", "note"}:
+        raise HTTPException(400, "Unsupported review action")
+    study_id = payload.get("study_id")
+    located = locate_nodule(nodule_id, study_id)
+    if not located.get("found"):
+        raise HTTPException(404, "Nodule not found")
+    review = {"review_id": f"review-{uuid.uuid4().hex[:10]}", "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+              "study_id": study_id, "nodule_id": nodule_id, "action": payload["action"].upper(),
+              "user_id": payload.get("user_id", "unknown"), "notes": payload.get("notes", ""),
+              "adjusted_diameter_mm": payload.get("adjusted_diameter_mm")}
+    REVIEW_STORE.setdefault(study_id, []).append(review)
+    return {"status": "success", "review_id": review["review_id"], "timestamp": review["timestamp"], "action": payload["action"]}
+
+
+@app.get("/api/v2/study/{study_id}/reviews")
+def study_reviews(study_id: str):
+    if study_id not in STUDY_STORE:
+        raise HTTPException(404, "Study not found")
+    return {"study_id": study_id, "reviews": REVIEW_STORE.get(study_id, [])}
+
+
+@app.get("/api/v2/patient/{patient_id}/longitudinal")
+def patient_longitudinal(patient_id: str):
+    history = [{"study_id": s["study_id"], "patient_id": s.get("patient_id"), "slice_count": s.get("slice_count"),
+                "nodules": [{k: n.get(k) for k in ("nodule_id", "center_zyx", "diameter_mm", "volume_mm3")} for n in s.get("nodules", [])]}
+               for s in STUDY_STORE.values() if s.get("patient_id") == patient_id]
+    return {"patient_id": patient_id, "history": history}
+
+
+@app.post("/api/v2/ai/analyze")
+async def analyze_with_cloud_ai(request: Request):
+    expected = os.getenv("SECRET_KEY", "")
+    if not expected or request.headers.get("X-API-Key") != expected:
+        raise HTTPException(401, "Valid API key required")
+    if os.getenv("ENABLE_CLOUD_AI", "false").lower() != "true":
+        raise HTTPException(403, "Cloud AI integration is disabled")
+    payload = await request.json()
+    if payload.get("image_base64"):
+        raise HTTPException(400, "De-identification violation: image payloads are prohibited")
+    prompt = str(payload.get("prompt", ""))
+    import re
+    checks = [
+        (r"\bMRN[- :#]*[A-Z0-9-]+", "medical record number"),
+        (r"\bLIDC[-_]IDRI[-_][A-Z0-9-]+", "prohibited identifier tag"),
+        (r"\bpatient[_ ]id\s*[:=]", "prohibited identifier tag"),
+        (r"\bACC(?:ESSION)?[- :#]*[A-Z0-9-]+", "prohibited identifier tag"),
+        (r"\b\d{4}-\d{2}-\d{2}\b", "calendar date"),
+    ]
+    for pattern, label in checks:
+        if re.search(pattern, prompt, re.IGNORECASE):
+            raise HTTPException(400, f"De-identification violation: prohibited {label}")
+    raise HTTPException(501, "Cloud AI provider is not configured")
 
 @app.get("/api/v2/health")
 def health_check():
@@ -367,6 +533,15 @@ async def upload_dicom_study(file: Optional[UploadFile] = File(None)):
         "volume_data": volume_array,
         "nodules": [],
     }
+    if volume_array is not None:
+        from backend.dicom.volume_manager import StudyVolume, volume_manager
+        volume_manager.register_volume(study_id, StudyVolume(
+            study_id=study_id,
+            volume_hu=volume_array,
+            spacing_mm=(slice_thickness, pixel_spacing[0], pixel_spacing[1]),
+            patient_id=anon_patient_id,
+            is_synthetic=False,
+        ))
 
     return {
         "study_id": study_id,
@@ -618,33 +793,33 @@ def classify_nodule(nodule_id: str):
     }
 
 @app.get("/api/v2/xai/{nodule_id}/{method}")
-def get_xai_visualization(nodule_id: str, method: str):
+def get_xai_visualization(nodule_id: str, method: str, study_id: Optional[str] = None, plane: str = "axial", slice_index: Optional[int] = None):
     """
     Returns 2D Max Intensity Projection (MIP) heatmaps for:
       - 'gradcam3d'
       - 'integrated_gradients'
       - 'attention_rollout3d'
     """
-    valid_methods = ["gradcam3d", "integrated_gradients", "attention_rollout3d"]
+    if method == "locate":
+        return locate_nodule(nodule_id, study_id=study_id)
+    valid_methods = ["gradcam3d", "gradcam++", "gradcampp3d", "integrated_gradients", "attention_rollout3d"]
     if method not in valid_methods:
         raise HTTPException(status_code=400, detail=f"Invalid method. Choose from {valid_methods}")
 
-    # Generate synthetic 64x64 attribution map for axial slice
-    y, x = np.ogrid[:64, :64]
-    cy, cx = 32, 32
-    r = np.sqrt((x - cx)**2 + (y - cy)**2)
-    heatmap = np.exp(-(r**2) / (2 * (10.0**2)))  # Gaussian focus on nodule
-    heatmap += np.random.normal(0, 0.05, (64, 64))
-    heatmap = np.clip(heatmap, 0, 1)
-
-    return {
-        "nodule_id": nodule_id,
-        "method": method,
-        "axial_slice_index": 32,
-        "heatmap_matrix": heatmap.tolist(),
-        "colormap": "jet",
-        "disclaimer": "MODEL ATTRIBUTION — NOT CLINICAL EVIDENCE. Research Use Only."
-    }
+    study = STUDY_STORE.get(study_id) if study_id else next(
+        (s for s in STUDY_STORE.values() if any(n.get("nodule_id") == nodule_id for n in s.get("nodules", []))), None
+    )
+    if study is None:
+        raise HTTPException(status_code=404, detail="Study or nodule not found")
+    nodule = next((n for n in study.get("nodules", []) if n.get("nodule_id") == nodule_id), None)
+    if nodule is None:
+        raise HTTPException(status_code=404, detail="Nodule not found")
+    from backend.explainability.on_demand_xai import compute_on_demand_xai
+    return compute_on_demand_xai(
+        study_id=study["study_id"], nodule_id=nodule_id,
+        center_zyx=nodule.get("center_zyx", nodule.get("centroid_zyx", [0, 0, 0])),
+        method=method, plane=plane, slice_index=slice_index,
+    )
 
 @app.get("/api/v2/uncertainty/{nodule_id}")
 def get_uncertainty_report(nodule_id: str):
