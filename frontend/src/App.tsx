@@ -179,21 +179,13 @@ export const App: React.FC = () => {
 
         {/* Backend Status Pill */}
         <div
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '7px 14px',
-            borderRadius: '9999px',
-            fontSize: '14px',
-            fontWeight: 600,
-            background: apiOnline ? 'rgba(16, 185, 129, 0.15)' : 'rgba(244, 63, 94, 0.15)',
-            color: apiOnline ? '#34d399' : '#fda4af',
-            border: '1px solid rgba(255,255,255,0.08)',
-          }}
+          className={`backend-status${apiOnline === null ? ' is-checking' : apiOnline ? ' is-online' : ' is-offline'}`}
+          role="status"
+          aria-live="polite"
+          title={apiOnline === false ? 'Some live review features need a connection to the FastAPI service.' : undefined}
         >
           {apiOnline ? <Wifi size={15} /> : <WifiOff size={15} />}
-          <span>{apiOnline === null ? 'Checking backend...' : apiOnline ? 'Backend online' : 'Backend offline'}</span>
+          <span>{apiOnline === null ? 'Connecting to service' : apiOnline ? 'Service connected' : 'Service unavailable'}</span>
         </div>
       </header>
 
@@ -215,7 +207,7 @@ export const App: React.FC = () => {
           }}
         >
           <ShieldAlert size={18} color="#fbbf24" />
-          <span>SYNTHETIC SAMPLE ACTIVE — Demonstration CT volume & fallback findings only. Not real patient data.</span>
+          <span>DEMO DATA — This synthetic CT volume and its findings are for demonstration only, not patient care.</span>
         </div>
       )}
 
