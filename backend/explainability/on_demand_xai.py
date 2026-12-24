@@ -22,7 +22,7 @@ import torch.nn.functional as F
 
 from backend.monitoring import get_logger
 from backend.explainability.gradcam3d import GradCAM3D, GradCAMPP3D, ATTRIBUTION_DISCLAIMER
-from backend.models.classification.resnet3d.model import ResNet3D18Half, ResNet3D50
+from backend.models.classification.resnet3d.model import ResNet3D18, ResNet3D50
 from backend.dicom.volume_manager import volume_manager
 
 log = get_logger(__name__)
@@ -79,8 +79,8 @@ def get_warm_classifier(
         state = torch.load(ckpt, map_location=device)
         sd = state.get("model_state_dict", state) if isinstance(state, dict) else state
         arch = state.get("architecture") if isinstance(state, dict) else None
-        if arch == "ResNet3D18Half" or (isinstance(sd, dict) and "fc.weight" in sd and sd["fc.weight"].shape == torch.Size([2, 256])):
-            model = ResNet3D18Half(in_channels=1, num_classes=2)
+        if arch == "ResNet3D18" or (isinstance(sd, dict) and "fc.weight" in sd and sd["fc.weight"].shape == torch.Size([2, 512])):
+            model = ResNet3D18(in_channels=1, num_classes=2)
             # For 32^3 inputs, layer4 has spatial resolution 1x1, which collapses Grad-CAM to a flat constant.
             # layer3 retains spatial resolution (8, 2, 2) providing genuine 3D spatial attribution.
             target_layer = model.layer2[-1].conv2

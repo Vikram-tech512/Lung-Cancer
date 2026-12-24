@@ -33,7 +33,6 @@ import torch
 from backend.monitoring import get_logger
 from backend.monitoring.metering import ScanMeter, ScanUsageSummary
 from backend.dicom.volume_manager import volume_manager, StudyVolume
-from backend.pipeline.stages.classification import infer_nodule_crop
 from backend.calibration.temperature_scaling import TemperatureScaling
 
 log = get_logger(__name__)
@@ -41,6 +40,24 @@ log = get_logger(__name__)
 # Concurrency limits for 16GB memory footprint
 DEFAULT_MAX_ACTIVE_WORKERS = int(os.getenv("MAX_CONCURRENT_SCANS", "1"))
 MAX_WORKERS_ALLOWED = 2
+
+
+def infer_nodule_crop(crop: np.ndarray, checkpoint_dir: Path = Path("checkpoints_3d")) -> Dict[str, Any]:
+    """Infer with trained weights when present; otherwise report neutral unavailable output."""
+    import torch
+    import torch.nn.functional as F
+    from backend.explainability.on_demand_xai import get_warm_classifier
+
+    model, _, reason, checkpoint = get_warm_classifier(checkpoint_dir=checkpoint_dir)
+    if model is None:
+        return {"nodule_prob": 0.5, "status": "UNAVAILABLE", "status_reason": reason, "checkpoint": checkpoint}
+    volume = np.asarray(crop, dtype=np.float32)
+    volume = np.clip(volume, -1000.0, 400.0)
+    volume = (volume + 1000.0) / 1400.0
+    tensor = torch.from_numpy(volume).float().unsqueeze(0).unsqueeze(0)
+    with torch.no_grad():
+        probability = float(F.softmax(model(tensor), dim=1)[0, 1].item())
+    return {"nodule_prob": probability, "status": "AVAILABLE", "checkpoint": checkpoint}
 
 
 @dataclass

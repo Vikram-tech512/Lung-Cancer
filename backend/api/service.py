@@ -350,7 +350,7 @@ async def analyze_with_cloud_ai(request: Request):
         raise HTTPException(403, "Cloud AI integration is disabled")
     payload = await request.json()
     if payload.get("image_base64"):
-        raise HTTPException(400, "De-identification violation: image payloads are prohibited")
+        raise HTTPException(400, "Images rejected: de-identification policy prohibits image payloads")
     prompt = str(payload.get("prompt", ""))
     import re
     checks = [
