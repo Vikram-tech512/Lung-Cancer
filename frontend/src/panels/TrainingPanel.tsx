@@ -97,6 +97,7 @@ export const TrainingPanel: React.FC = () => {
     }
 
     // Fallback simulation
+    pushLog('[WARN] Backend unavailable — this is a client-side demo simulation; no model is being trained.');
     simulateTraining();
   };
 

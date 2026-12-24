@@ -189,7 +189,7 @@ class PipelineOrchestrator:
             return CTPreprocessingPipeline(device=self.device)
 
         if stage == PipelineStage.SEGMENTATION:
-            from backend.segmentation.inference import SegmentationInference
+            from backend.pipeline.stage_adapters import SegmentationInference
             return SegmentationInference(
                 checkpoint_dir=self.checkpoint_dir, device=self.device
             )
@@ -272,6 +272,15 @@ class PipelineOrchestrator:
             await self._run_stage(stage, ctx)
             if ctx.errors and not self.skip_on_error:
                 break
+            # Explicit second segmentation pass once DETECTION produces candidates,
+            # so candidate-specific 3D nodule masks are always attached in normal mode.
+            if (
+                stage == PipelineStage.DETECTION
+                and PipelineStage.SEGMENTATION in self.enabled_stages
+            ):
+                det_out = ctx.get(PipelineStage.DETECTION) or {}
+                if det_out.get("candidates"):
+                    await self._run_stage(PipelineStage.SEGMENTATION, ctx)
 
         return self._build_report(ctx)
 

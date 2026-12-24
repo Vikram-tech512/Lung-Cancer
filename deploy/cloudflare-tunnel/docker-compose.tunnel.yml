@@ -1,0 +1,55 @@
+version: '3.8'
+
+# ==============================================================================
+# CLOUDFLARE BACKEND DEPLOYMENT
+# ==============================================================================
+#
+# Create a named Cloudflare Tunnel and route its public hostname to
+# http://backend:8000 on this Compose network. Set BACKEND_ORIGIN in the
+# lung-nodule Worker to that hostname, then set TUNNEL_TOKEN and start:
+#   docker compose -f deploy/cloudflare-tunnel/docker-compose.tunnel.yml up -d --build
+#
+# ==============================================================================
+
+services:
+  backend:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile
+    container_name: lung-cancer-backend
+    restart: unless-stopped
+    environment:
+      - PYTHONUNBUFFERED=1
+      - ENVIRONMENT=production
+      - LOG_LEVEL=INFO
+      - CHECKPOINT_DIR=/app/checkpoints_3d
+      - LUNA16_DATA_DIR=/app/data/LUNA16
+      - DATABASE_URL=sqlite:///./lung_platform.db
+      - CORS_ORIGINS=${CORS_ORIGINS:-*}
+      - CORS_ORIGIN_REGEX=${CORS_ORIGIN_REGEX:-}
+      - API_ACCESS_TOKEN=${API_ACCESS_TOKEN:-}
+    volumes:
+      - ../../backend:/app/backend
+      - ../../checkpoints_3d:/app/checkpoints_3d:ro
+      - ${LUNA16_DATA_DIR:-../../data/LUNA16}:/app/data/LUNA16:ro
+      - ../../results:/app/results
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v2/health', timeout=5)"]
+      interval: 20s
+      timeout: 8s
+      retries: 3
+      start_period: 30s
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: lung-cancer-cloudflared
+    restart: unless-stopped
+    command: tunnel run
+    environment:
+      # Read TUNNEL_TOKEN strictly from the environment
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN:?TUNNEL_TOKEN must be set in environment}
+    depends_on:
+      backend:
+        condition: service_healthy

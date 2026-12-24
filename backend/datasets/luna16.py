@@ -155,8 +155,17 @@ class LUNA16Loader:
     High-level helper for loading LUNA16 metadata and checking availability.
     """
 
-    def __init__(self, luna_root: str | Path):
-        self.root = Path(luna_root)
+    def __init__(self, luna_root: Optional[str | Path] = None):
+        if luna_root is None:
+            env_root = os.environ.get("LUNA16_DATA_DIR")
+            if not env_root:
+                raise ValueError(
+                    "LUNA16_DATA_DIR environment variable is not set. "
+                    "Set $env:LUNA16_DATA_DIR to your local LUNA16 directory or pass luna_root explicitly."
+                )
+            self.root = Path(env_root)
+        else:
+            self.root = Path(luna_root)
 
     def is_available(self) -> bool:
         has_subsets  = any(self.root.glob("subset*"))

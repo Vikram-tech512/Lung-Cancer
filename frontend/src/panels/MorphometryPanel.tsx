@@ -12,7 +12,7 @@ export const MorphometryPanel: React.FC<MorphometryPanelProps> = ({ noduleId }) 
 
   useEffect(() => {
     fetch(`${API_BASE}/morphometry/${noduleId}`)
-      .then(res => res.json())
+      .then(res => { if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.json(); })
       .then(data => setMorph(data))
       .catch(() => {
         setMorph({

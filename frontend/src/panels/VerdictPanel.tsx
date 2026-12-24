@@ -32,7 +32,7 @@ function HeatmapCanvas({
 
     // Attempt to fetch from API
     fetch(`${API_BASE}/xai/${noduleId}/${method}`)
-      .then(res => res.json())
+      .then(res => { if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.json(); })
       .then((data: { heatmap_matrix: number[][] }) => {
         renderHeatmap(ctx, W, H, data.heatmap_matrix, method);
         setLoading(false);
@@ -211,7 +211,7 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({ noduleId }) => {
   useEffect(() => {
     setLoading(true);
     fetch(`${API_BASE}/classify/${noduleId}`, { method: 'POST' })
-      .then(res => res.json())
+      .then(res => { if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.json(); })
       .then(data => { setVerdict(data); setLoading(false); })
       .catch(() => {
         setVerdict({

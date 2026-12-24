@@ -9,12 +9,20 @@ interface CaseLogPanelProps {
 
 export const CaseLogPanel: React.FC<CaseLogPanelProps> = ({ onSelectCase }) => {
   const [cases, setCases] = useState<StudyCase[]>([]);
+  const [isDemoFallback, setIsDemoFallback] = useState(false);
 
   useEffect(() => {
     fetch(`${API_BASE}/cases`)
-      .then(res => res.json())
-      .then(data => setCases(data.cases || []))
+      .then(res => {
+        if (!res.ok) throw new Error(`Case service unavailable (${res.status})`);
+        return res.json();
+      })
+      .then(data => {
+        setIsDemoFallback(false);
+        setCases(Array.isArray(data.cases) ? data.cases : []);
+      })
       .catch(() => {
+        setIsDemoFallback(true);
         setCases([
           {
             study_id: 'CASE-DEMO-LIDC-0087',
@@ -56,10 +64,11 @@ export const CaseLogPanel: React.FC<CaseLogPanelProps> = ({ onSelectCase }) => {
         <p style={{ color: '#94a3b8', fontSize: '14px', marginTop: '6px' }}>
           Track, reload, and review thoracic CT studies and their corresponding multi-model AI inferences.
         </p>
+        {isDemoFallback && <p role="status" style={{ marginTop: '12px', padding: '10px 12px', border: '1px solid rgba(245, 158, 11, 0.35)', borderRadius: '8px', background: 'rgba(245, 158, 11, 0.08)', color: '#f4c978', fontSize: '12px' }}>Backend unavailable. These are demonstration cases; connect the API to load live studies.</p>}
       </div>
 
-      <div className="glass-panel" style={{ overflow: 'hidden' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
+      <div className="glass-panel" style={{ overflowX: 'auto' }}>
+        <table style={{ width: '100%', minWidth: '820px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
           <thead>
             <tr style={{ background: '#0b1120', borderBottom: '1px solid #1e293b', color: '#64748b', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em' }}>
               <th style={{ padding: '14px 16px' }}>Study ID</th>
@@ -72,6 +81,7 @@ export const CaseLogPanel: React.FC<CaseLogPanelProps> = ({ onSelectCase }) => {
             </tr>
           </thead>
           <tbody>
+            {cases.length === 0 && <tr><td colSpan={7} style={{ padding: '28px 16px', color: '#8b9bb0', textAlign: 'center' }}>No studies are available yet.</td></tr>}
             {cases.map((c) => (
               <tr key={c.study_id} style={{ borderBottom: '1px solid #1e293b', color: '#cbd5e1' }}>
                 <td style={{ padding: '14px 16px', fontWeight: '600', color: '#38bdf8' }}>

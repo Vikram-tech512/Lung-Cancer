@@ -282,3 +282,248 @@ def analyze_nodule_morphology(
             "mask_overlay_base64": mask_b64
         }
     }
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  3D Physical Coordinate Helpers & Validated 3D Region Growing
+# ─────────────────────────────────────────────────────────────────────────────
+from collections import deque
+from dataclasses import dataclass, field
+
+
+def _validate_positive_spacing_3d(spacing_zyx: Tuple[float, float, float]) -> Tuple[float, float, float]:
+    """Validate 3D voxel spacing (sz, sy, sx) in mm contains positive finite values."""
+    if len(spacing_zyx) != 3:
+        raise ValueError(f"spacing_zyx must have length 3, got {spacing_zyx}")
+    sz, sy, sx = (float(spacing_zyx[0]), float(spacing_zyx[1]), float(spacing_zyx[2]))
+    if not (math.isfinite(sz) and math.isfinite(sy) and math.isfinite(sx)):
+        raise ValueError(f"spacing_zyx must contain finite values, got {spacing_zyx}")
+    if sz <= 0.0 or sy <= 0.0 or sx <= 0.0:
+        raise ValueError(f"spacing_zyx must contain strictly positive values, got {spacing_zyx}")
+    return (sz, sy, sx)
+
+
+def physical_to_voxel_zyx(
+    point_zyx_mm: Tuple[float, float, float],
+    origin_zyx_mm: Tuple[float, float, float] = (0.0, 0.0, 0.0),
+    spacing_zyx_mm: Tuple[float, float, float] = (1.0, 1.0, 1.0),
+) -> Tuple[int, int, int]:
+    """Convert physical coordinates (z, y, x) in mm to nearest voxel index (z, y, x)."""
+    sz, sy, sx = _validate_positive_spacing_3d(spacing_zyx_mm)
+    if len(point_zyx_mm) != 3 or len(origin_zyx_mm) != 3:
+        raise ValueError("point_zyx_mm and origin_zyx_mm must have length 3")
+    pz, py, px = (float(v) for v in point_zyx_mm)
+    oz, oy, ox = (float(v) for v in origin_zyx_mm)
+    if not all(math.isfinite(v) for v in (pz, py, px, oz, oy, ox)):
+        raise ValueError("point_zyx_mm and origin_zyx_mm must contain finite values")
+    return (
+        int(round((pz - oz) / sz)),
+        int(round((py - oy) / sy)),
+        int(round((px - ox) / sx)),
+    )
+
+
+def voxel_to_physical_zyx(
+    index_zyx: Tuple[float, float, float],
+    origin_zyx_mm: Tuple[float, float, float] = (0.0, 0.0, 0.0),
+    spacing_zyx_mm: Tuple[float, float, float] = (1.0, 1.0, 1.0),
+) -> Tuple[float, float, float]:
+    """Convert voxel index (z, y, x) to physical coordinates (z, y, x) in mm."""
+    sz, sy, sx = _validate_positive_spacing_3d(spacing_zyx_mm)
+    if len(index_zyx) != 3 or len(origin_zyx_mm) != 3:
+        raise ValueError("index_zyx and origin_zyx_mm must have length 3")
+    iz, iy, ix = (float(v) for v in index_zyx)
+    oz, oy, ox = (float(v) for v in origin_zyx_mm)
+    return (oz + iz * sz, oy + iy * sy, ox + ix * sx)
+
+
+@dataclass
+class RegionGrowResult:
+    """Structured output of 3D region growing."""
+    mask: np.ndarray
+    seed_zyx: Tuple[int, int, int]
+    spacing_zyx_mm: Tuple[float, float, float]
+    bbox_zyx: Optional[Tuple[int, int, int, int, int, int]]  # (z1, y1, x1, z2, y2, x2) inclusive-exclusive
+    voxel_count: int
+    volume_mm3: float
+    equivalent_diameter_mm: float
+    max_extent_mm: float
+    status: str                  # "SUCCESS" | "EMPTY" | "OVERSIZED"
+    is_valid: bool
+    is_oversized: bool
+    hit_radius_limit: bool
+    reason: Optional[str] = None
+    method: str = "region_growing_3d"
+
+
+def region_grow_3d(
+    volume_hu: np.ndarray,
+    seed_zyx: Tuple[int, int, int],
+    spacing_zyx_mm: Tuple[float, float, float] = (1.0, 1.0, 1.0),
+    hu_min: float = -300.0,
+    hu_max: float = 400.0,
+    max_radius_mm: float = 20.0,
+    max_diameter_mm: float = 40.0,
+    connectivity: int = 6,
+) -> RegionGrowResult:
+    """Anisotropy-aware 3D region growing from a voxel seed inside a CT volume.
+
+    Validates all inputs strictly and flags oversized/leaking regions instead
+    of returning an incomplete mask as a valid final segmentation.
+
+    Args:
+        volume_hu: 3D numpy array (D, H, W) in Hounsfield Units.
+        seed_zyx: Seed voxel coordinates (z, y, x).
+        spacing_zyx_mm: Positive finite voxel spacing (sz, sy, sx) in mm.
+        hu_min: Lower inclusive HU threshold.
+        hu_max: Upper inclusive HU threshold.
+        max_radius_mm: Maximum physical Euclidean distance from seed in mm.
+        max_diameter_mm: Maximum allowed physical extent/equivalent diameter in mm.
+        connectivity: 6 (face) or 26 (full) neighborhood connectivity.
+    """
+    vol = np.asarray(volume_hu)
+    if vol.ndim != 3 or vol.size == 0:
+        raise ValueError(f"volume_hu must be a non-empty 3D array, got shape {vol.shape}")
+
+    sz, sy, sx = _validate_positive_spacing_3d(spacing_zyx_mm)
+
+    if len(seed_zyx) != 3:
+        raise ValueError(f"seed_zyx must have length 3, got {seed_zyx}")
+    z0, y0, x0 = (int(seed_zyx[0]), int(seed_zyx[1]), int(seed_zyx[2]))
+    D, H, W = vol.shape
+    if not (0 <= z0 < D and 0 <= y0 < H and 0 <= x0 < W):
+        raise ValueError(
+            f"seed_zyx {(z0, y0, x0)} is outside volume bounds {(D, H, W)}"
+        )
+
+    if not (math.isfinite(hu_min) and math.isfinite(hu_max)) or hu_min > hu_max:
+        raise ValueError(f"Invalid HU thresholds: hu_min={hu_min}, hu_max={hu_max}")
+    if not math.isfinite(max_radius_mm) or max_radius_mm <= 0.0:
+        raise ValueError(f"max_radius_mm must be positive finite, got {max_radius_mm}")
+    if not math.isfinite(max_diameter_mm) or max_diameter_mm <= 0.0:
+        raise ValueError(f"max_diameter_mm must be positive finite, got {max_diameter_mm}")
+    if connectivity not in (6, 26):
+        raise ValueError(f"connectivity must be 6 or 26, got {connectivity}")
+
+    mask = np.zeros((D, H, W), dtype=np.uint8)
+    seed_val = float(vol[z0, y0, x0])
+    if not math.isfinite(seed_val) or not (hu_min <= seed_val <= hu_max):
+        return RegionGrowResult(
+            mask=mask,
+            seed_zyx=(z0, y0, x0),
+            spacing_zyx_mm=(sz, sy, sx),
+            bbox_zyx=None,
+            voxel_count=0,
+            volume_mm3=0.0,
+            equivalent_diameter_mm=0.0,
+            max_extent_mm=0.0,
+            status="EMPTY",
+            is_valid=False,
+            is_oversized=False,
+            hit_radius_limit=False,
+            reason=f"Seed HU value {seed_val:.1f} is outside [{hu_min:.1f}, {hu_max:.1f}] HU",
+        )
+
+    # Bounding sub-box derived from physical max_radius_mm
+    rz_vox = int(math.floor(max_radius_mm / sz)) + 1
+    ry_vox = int(math.floor(max_radius_mm / sy)) + 1
+    rx_vox = int(math.floor(max_radius_mm / sx)) + 1
+
+    z_lo, z_hi = max(0, z0 - rz_vox), min(D, z0 + rz_vox + 1)
+    y_lo, y_hi = max(0, y0 - ry_vox), min(H, y0 + ry_vox + 1)
+    x_lo, x_hi = max(0, x0 - rx_vox), min(W, x0 + rx_vox + 1)
+
+    if connectivity == 6:
+        offsets = [(-1, 0, 0), (1, 0, 0), (0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1)]
+    else:
+        offsets = [
+            (dz, dy, dx)
+            for dz in (-1, 0, 1)
+            for dy in (-1, 0, 1)
+            for dx in (-1, 0, 1)
+            if not (dz == 0 and dy == 0 and dx == 0)
+        ]
+
+    max_r_sq = max_radius_mm * max_radius_mm
+    visited = np.zeros((z_hi - z_lo, y_hi - y_lo, x_hi - x_lo), dtype=bool)
+    queue: deque[Tuple[int, int, int]] = deque([(z0, y0, x0)])
+    visited[z0 - z_lo, y0 - y_lo, x0 - x_lo] = True
+    mask[z0, y0, x0] = 1
+
+    hit_radius_limit = False
+
+    while queue:
+        cz, cy, cx = queue.popleft()
+        for dz, dy, dx in offsets:
+            nz, ny, nx = cz + dz, cy + dy, cx + dx
+            if not (z_lo <= nz < z_hi and y_lo <= ny < y_hi and x_lo <= nx < x_hi):
+                continue
+            vz, vy, vx = nz - z_lo, ny - y_lo, nx - x_lo
+            if visited[vz, vy, vx]:
+                continue
+
+            val = float(vol[nz, ny, nx])
+            if not math.isfinite(val) or not (hu_min <= val <= hu_max):
+                continue
+
+            dist_sq = ((nz - z0) * sz) ** 2 + ((ny - y0) * sy) ** 2 + ((nx - x0) * sx) ** 2
+            if dist_sq > max_r_sq:
+                hit_radius_limit = True
+                continue
+
+            visited[vz, vy, vx] = True
+            mask[nz, ny, nx] = 1
+            queue.append((nz, ny, nx))
+
+    coords = np.argwhere(mask > 0)
+    voxel_count = int(len(coords))
+    z1, y1, x1 = (int(coords[:, 0].min()), int(coords[:, 1].min()), int(coords[:, 2].min()))
+    z2, y2, x2 = (int(coords[:, 0].max()) + 1, int(coords[:, 1].max()) + 1, int(coords[:, 2].max()) + 1)
+
+    extent_z_mm = (z2 - z1) * sz
+    extent_y_mm = (y2 - y1) * sy
+    extent_x_mm = (x2 - x1) * sx
+    max_extent_mm = max(extent_z_mm, extent_y_mm, extent_x_mm)
+
+    voxel_vol_mm3 = sz * sy * sx
+    volume_mm3 = float(voxel_count * voxel_vol_mm3)
+    eq_diam_mm = float(2.0 * ((3.0 * volume_mm3) / (4.0 * math.pi)) ** (1.0 / 3.0)) if volume_mm3 > 0 else 0.0
+
+    is_oversized = bool(hit_radius_limit or max_extent_mm > max_diameter_mm or eq_diam_mm > max_diameter_mm)
+    if is_oversized:
+        reason = (
+            f"Region exceeded limits (hit_radius_limit={hit_radius_limit}, "
+            f"max_extent_mm={max_extent_mm:.2f}, max_diameter_mm={max_diameter_mm:.2f}); "
+            "possible leakage into surrounding parenchyma or chest wall."
+        )
+        return RegionGrowResult(
+            mask=mask,
+            seed_zyx=(z0, y0, x0),
+            spacing_zyx_mm=(sz, sy, sx),
+            bbox_zyx=(z1, y1, x1, z2, y2, x2),
+            voxel_count=voxel_count,
+            volume_mm3=round(volume_mm3, 3),
+            equivalent_diameter_mm=round(eq_diam_mm, 3),
+            max_extent_mm=round(max_extent_mm, 3),
+            status="OVERSIZED",
+            is_valid=False,
+            is_oversized=True,
+            hit_radius_limit=hit_radius_limit,
+            reason=reason,
+        )
+
+    return RegionGrowResult(
+        mask=mask,
+        seed_zyx=(z0, y0, x0),
+        spacing_zyx_mm=(sz, sy, sx),
+        bbox_zyx=(z1, y1, x1, z2, y2, x2),
+        voxel_count=voxel_count,
+        volume_mm3=round(volume_mm3, 3),
+        equivalent_diameter_mm=round(eq_diam_mm, 3),
+        max_extent_mm=round(max_extent_mm, 3),
+        status="SUCCESS",
+        is_valid=True,
+        is_oversized=False,
+        hit_radius_limit=False,
+        reason=None,
+    )

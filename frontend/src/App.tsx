@@ -1,25 +1,35 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Upload, Database, Eye, Activity, Wifi, WifiOff, Sparkles, BrainCircuit, Cpu
+import {
+  Activity,
+  Archive,
+  BrainCircuit,
+  Database,
+  FileText,
+  FlaskConical,
+  LayoutDashboard,
+  Microscope,
+  ScanLine,
+  ShieldAlert,
+  Wifi,
+  WifiOff,
 } from 'lucide-react';
 import { API_BASE } from './services/api';
+import { ReviewPanel } from './panels/ReviewPanel';
+import { CaseLogPanel } from './panels/CaseLogPanel';
+import { ReportPanel } from './panels/ReportPanel';
+import { ResearchPanel } from './panels/ResearchPanel';
+import { TrainingPanel } from './panels/TrainingPanel';
+import { ExperimentsPanel } from './panels/ExperimentsPanel';
+import { OverviewPanel } from './panels/OverviewPanel';
+import { StudyReviewState } from './utils/reviewWorkflow';
 
-import { WorkstationPanel } from './panels/WorkstationPanel';
-import { AIAnalysisPanel }  from './panels/AIAnalysisPanel';
-import { TrainingPanel }    from './panels/TrainingPanel';
-import { IntakePanel }       from './panels/IntakePanel';
-import { CaseLogPanel }      from './panels/CaseLogPanel';
-import { CTViewerPanel }     from './panels/CTViewerPanel';
-
-type PanelId = 'workstation' | 'ai-analysis' | 'training' | 'intake' | 'cases' | 'viewer';
+type NavTab = 'overview' | 'review' | 'training' | 'ablation' | 'report' | 'cases' | 'research';
 
 export const App: React.FC = () => {
-  const [activePanel, setActivePanel]       = useState<PanelId>('workstation');
-  const [currentStudyId, setCurrentStudyId] = useState<string>('CASE-DEMO-LIDC-0087');
-  const [currentNoduleId, setCurrentNoduleId] = useState<string>('NODULE-01');
-  const [apiOnline, setApiOnline]           = useState<boolean | null>(null);
+  const [activeTab, setActiveTab] = useState<NavTab>('overview');
+  const [apiOnline, setApiOnline] = useState<boolean | null>(null);
+  const [study, setStudy] = useState<StudyReviewState | null>(null);
 
-  // Poll API health every 15 seconds
   useEffect(() => {
     const checkHealth = async () => {
       try {
@@ -35,174 +45,216 @@ export const App: React.FC = () => {
     return () => clearInterval(interval);
   }, []);
 
-  const navItems: { id: PanelId; label: string; icon: React.FC<any>; badge?: string }[] = [
-    { id: 'workstation', label: '00 · WORKSTATION', icon: Activity },
-    { id: 'ai-analysis', label: '01 · AI DIAGNOSTIC ENGINE (API)', icon: Sparkles, badge: 'GEMINI READY' },
-    { id: 'training',    label: '02 · TRAINING', icon: Cpu },
-    { id: 'intake',      label: '03 · INTAKE', icon: Upload },
-    { id: 'cases',       label: '04 · CASE LOG', icon: Database },
-    { id: 'viewer',      label: '05 · CT VIEWER', icon: Eye },
+  const navItems: { id: NavTab; label: string; icon: React.FC<any> }[] = [
+    { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+    { id: 'review', label: 'CT Viewer', icon: ScanLine },
+    { id: 'training', label: '3D Training', icon: BrainCircuit },
+    { id: 'ablation', label: 'Ablation Proof', icon: Microscope },
+    { id: 'report', label: 'Report', icon: FileText },
   ];
 
-  return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', backgroundColor: '#070a11' }}>
+  const handleSelectCase = async (studyId: string) => {
+    if (apiOnline === false) {
+      setStudy({
+        studyId,
+        patientId: studyId,
+        isSynthetic: true,
+        sliceCount: 196,
+        qcStatus: 'UNAVAILABLE',
+        qcFindings: ['Backend offline — connect FastAPI server to inspect case details.'],
+        findings: [],
+        detectionRun: false,
+        lungRads: '',
+        clinicianName: '',
+        clinicianNotes: '',
+        signedOff: false,
+        signedOffAt: null,
+      });
+      setActiveTab('review');
+      return;
+    }
 
-      {/* Top Header Bar */}
-      <header style={{
-        background: '#0b1120',
-        borderBottom: '1px solid #1e293b',
-        padding: '0 24px',
-        height: '60px',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        position: 'sticky',
-        top: 0,
-        zIndex: 50,
-        backdropFilter: 'blur(12px)',
-      }}>
-        {/* Brand */}
+    try {
+      const res = await fetch(`${API_BASE}/dicom/${encodeURIComponent(studyId)}/quality`);
+      const qcData = res.ok ? await res.json() : null;
+      setStudy({
+        studyId,
+        patientId: studyId,
+        isSynthetic: studyId.includes('DEMO') || studyId.includes('SYNTHETIC'),
+        sliceCount: qcData?.slice_count || 196,
+        qcStatus: qcData?.qc_status || 'PASS',
+        qcFindings: qcData?.findings || [],
+        findings: [],
+        detectionRun: false,
+        lungRads: '',
+        clinicianName: '',
+        clinicianNotes: '',
+        signedOff: false,
+        signedOffAt: null,
+      });
+    } catch {
+      setStudy({
+        studyId,
+        patientId: studyId,
+        isSynthetic: studyId.includes('DEMO'),
+        sliceCount: 196,
+        qcStatus: 'UNAVAILABLE',
+        qcFindings: [],
+        findings: [],
+        detectionRun: false,
+        lungRads: '',
+        clinicianName: '',
+        clinicianNotes: '',
+        signedOff: false,
+        signedOffAt: null,
+      });
+    }
+    setActiveTab('review');
+  };
+
+  return (
+    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', backgroundColor: 'var(--bg-main)' }}>
+      {/* Top Header */}
+      <header
+        className="no-print"
+        style={{
+          background: 'var(--bg-surface)',
+          borderBottom: '1px solid var(--border-subtle)',
+          padding: '12px 24px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '12px',
+          position: 'sticky',
+          top: 0,
+          zIndex: 50,
+        }}
+      >
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <div style={{
-            width: '36px', height: '36px', borderRadius: '10px',
-            background: 'linear-gradient(135deg, #0284c7, #06b6d4)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            boxShadow: '0 4px 14px rgba(2, 132, 199, 0.35)'
-          }}>
+          <div
+            style={{
+              width: '38px',
+              height: '38px',
+              borderRadius: '12px',
+              background: 'linear-gradient(135deg, #0284c7, #06b6d4)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
             <BrainCircuit size={22} color="#ffffff" />
           </div>
           <div>
-            <div style={{ fontSize: '15px', fontWeight: '800', letterSpacing: '-0.02em', color: '#f8fafc' }}>
-              LUNG CANCER AI <span style={{ color: '#06b6d4', fontWeight: '600' }}>PLATFORM</span>
+            <div style={{ fontSize: '16px', fontWeight: 800, color: 'var(--text-main)' }}>
+              ThoraxSegCEL
             </div>
-            <div style={{ fontSize: '10px', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-              Volumetric 3D DL · Gemini Multi-Modal Engine · XAI Localization
+            <div style={{ fontSize: '14px', color: 'var(--text-muted)' }}>
+              Research use only · Preliminary, requires clinician review
             </div>
           </div>
         </div>
+
+        {/* Pill Navigation */}
+        <nav className="pill-nav" aria-label="Primary navigation">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                id={`nav-${item.id}`}
+                type="button"
+                className={`pill-tab${activeTab === item.id ? ' active' : ''}`}
+                onClick={() => setActiveTab(item.id)}
+              >
+                <Icon size={16} />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <button className="overview-archive-button" type="button" onClick={() => setActiveTab('cases')}><Archive size={15} /> Case archive</button>
+        <button className="overview-archive-button" type="button" onClick={() => setActiveTab('research')}><FlaskConical size={15} /> Research</button>
+
+        {/* Backend Status Pill */}
+        <div
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '8px',
+            padding: '7px 14px',
+            borderRadius: '9999px',
+            fontSize: '14px',
+            fontWeight: 600,
+            background: apiOnline ? 'rgba(16, 185, 129, 0.15)' : 'rgba(244, 63, 94, 0.15)',
+            color: apiOnline ? '#34d399' : '#fda4af',
+            border: '1px solid rgba(255,255,255,0.08)',
+          }}
+        >
+          {apiOnline ? <Wifi size={15} /> : <WifiOff size={15} />}
+          <span>{apiOnline === null ? 'Checking backend...' : apiOnline ? 'Backend online' : 'Backend offline'}</span>
+        </div>
       </header>
 
-      {/* Navigation Tabs Bar */}
-      <nav style={{
-        background: '#0a0f1d',
-        borderBottom: '1px solid #1e293b',
-        padding: '0 24px',
-        display: 'flex',
-        gap: '4px',
-        overflowX: 'auto',
-      }}>
-        {navItems.map(item => {
-          const Icon = item.icon;
-          const isActive = activePanel === item.id;
-          return (
-            <button
-              key={item.id}
-              id={`nav-${item.id}`}
-              onClick={() => setActivePanel(item.id)}
-              className={`nav-tab${isActive ? ' active' : ''}`}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '12px 18px',
-                border: 'none',
-                background: isActive ? 'rgba(6, 182, 212, 0.12)' : 'transparent',
-                borderBottom: isActive ? '2px solid #06b6d4' : '2px solid transparent',
-                color: isActive ? '#f8fafc' : '#64748b',
-                fontWeight: isActive ? '700' : '500',
-                fontSize: '12px',
-                cursor: 'pointer',
-                transition: 'all 0.15s ease',
-              }}
-            >
-              <Icon size={15} color={isActive ? '#06b6d4' : '#64748b'} />
-              <span>{item.label}</span>
-              {item.badge && (
-                <span style={{
-                  fontSize: '9px',
-                  fontWeight: '700',
-                  padding: '2px 6px',
-                  borderRadius: '4px',
-                  background: 'rgba(56, 189, 248, 0.2)',
-                  color: '#38bdf8',
-                  letterSpacing: '0.04em'
-                }}>
-                  {item.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </nav>
+      {/* Permanent SYNTHETIC SAMPLE Banner */}
+      {study?.isSynthetic && (
+        <div
+          className="no-print"
+          style={{
+            background: 'rgba(245, 158, 11, 0.18)',
+            borderBottom: '1px solid rgba(245, 158, 11, 0.5)',
+            padding: '10px 24px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '10px',
+            fontSize: '14px',
+            fontWeight: 700,
+            color: '#fde68a',
+          }}
+        >
+          <ShieldAlert size={18} color="#fbbf24" />
+          <span>SYNTHETIC SAMPLE ACTIVE — Demonstration CT volume & fallback findings only. Not real patient data.</span>
+        </div>
+      )}
 
-      {/* Main Panel Content Area */}
+      {/* Main Content */}
       <main style={{ flex: 1, paddingBottom: '48px' }}>
-
-        {activePanel === 'workstation' && (
-          <WorkstationPanel 
-            studyId={currentStudyId} 
-            navigate={(route) => {
-              if (route.includes('training')) setActivePanel('training');
-              else if (route.includes('ai') || route.includes('api')) setActivePanel('ai-analysis');
-              else if (route.includes('viewer')) setActivePanel('viewer');
-              else if (route.includes('cases')) setActivePanel('cases');
-              else if (route.includes('intake')) setActivePanel('intake');
-            }}
+        {activeTab === 'overview' && <OverviewPanel onOpenViewer={() => setActiveTab('review')} onOpenAblation={() => setActiveTab('ablation')} />}
+        {activeTab === 'review' && (
+          <ReviewPanel
+            study={study}
+            apiOnline={apiOnline}
+            onStudyChange={setStudy}
+            onGoToReport={() => setActiveTab('report')}
           />
         )}
 
-        {activePanel === 'ai-analysis' && (
-          <AIAnalysisPanel />
+        {activeTab === 'cases' && (
+          <div style={{ maxWidth: '1280px', margin: '20px auto', padding: '0 24px' }}>
+            <div style={{ marginBottom: '12px' }}>
+              <h2 style={{ margin: 0, fontSize: '20px' }}>Case Archive</h2>
+              <p style={{ margin: '4px 0 0 0', fontSize: '14px', color: 'var(--text-muted)' }}>
+                Select a study from the archive to open it in the Review workspace.
+              </p>
+            </div>
+            <CaseLogPanel onSelectCase={handleSelectCase} />
+          </div>
         )}
 
-        {activePanel === 'training' && (
-          <TrainingPanel />
+        {activeTab === 'report' && (
+          <ReportPanel
+            study={study}
+            onStudyChange={setStudy}
+            onBackToReview={() => setActiveTab('review')}
+          />
         )}
 
-        {activePanel === 'intake' && (
-          <IntakePanel onStudyLoaded={(studyId) => {
-            setCurrentStudyId(studyId);
-            setActivePanel('viewer');
-          }} />
-        )}
-
-        {activePanel === 'cases' && (
-          <CaseLogPanel onSelectCase={(studyId) => {
-            setCurrentStudyId(studyId);
-            setActivePanel('viewer');
-          }} />
-        )}
-
-        {activePanel === 'viewer' && (
-          <CTViewerPanel studyId={currentStudyId} onInspectNodule={(noduleId) => {
-            setCurrentNoduleId(noduleId);
-            setActivePanel('ai-analysis');
-          }} />
-        )}
-
+        {activeTab === 'training' && <TrainingPanel />}
+        {activeTab === 'ablation' && <ExperimentsPanel />}
+        {activeTab === 'research' && <ResearchPanel />}
       </main>
-
-      {/* Footer */}
-      <footer style={{
-        borderTop: '1px solid #1e293b',
-        background: '#070c14',
-        padding: '10px 24px',
-        display: 'flex',
-        justifyContent: 'center',
-        alignItems: 'center',
-        fontSize: '11px',
-        color: '#64748b',
-        position: 'fixed',
-        bottom: 0,
-        width: '100%',
-        boxSizing: 'border-box',
-        zIndex: 40
-      }}>
-        <span>Lung Cancer AI Platform v2.0 · Multi-Modal Clinical Intelligence</span>
-      </footer>
-
     </div>
   );
 };
-
-export default App;

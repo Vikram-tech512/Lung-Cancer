@@ -1,0 +1,130 @@
+{
+  "ResNet3D-18 Half": [
+    {
+      "model_name": "ResNet3D-18 Half",
+      "version": "v1.0.0",
+      "stage": "STAGING",
+      "architecture": "ResNet3D-18 Half-Width + MC Dropout (T=30) + Temperature Scaling",
+      "input_dimension": "(1, 64, 64, 64)",
+      "metrics": {
+        "auc_roc": 0.6471,
+        "ece_uncalibrated": 0.7771,
+        "ece_calibrated": 0.532,
+        "brier_calibrated": 0.4088,
+        "optimal_temperature": 3.3978
+      },
+      "created_at": "2026-12-11 08:55:00",
+      "checkpoint_path": "checkpoints_3d/resnet3d_luna16_best.pt",
+      "patient_split_hash": null,
+      "notes": "Trained on LUNA16 64x64x64 crops (SHA256: 91D214C1B91AC9EAF027E99FF6D615FE5294164DA9E787C99DC12E9F638B4D4A); metrics from results/exp_01_metrics.json"
+    }
+  ],
+  "3D U-Net": [
+    {
+      "model_name": "3D U-Net",
+      "version": "v1.0.0",
+      "stage": "NOT_TRAINED",
+      "architecture": "3D U-Net (4 levels, 32-256 filters, DiceCE Loss)",
+      "input_dimension": "(1, 128, 128, 128) or patch-wise",
+      "metrics": {
+        "dice": 0.0,
+        "iou": 0.0,
+        "hd95_mm": 0.0
+      },
+      "created_at": "2026-12-11 08:55:00",
+      "checkpoint_path": null,
+      "patient_split_hash": null,
+      "notes": "No trained checkpoint present"
+    }
+  ],
+  "3D ResNet-50": [
+    {
+      "model_name": "3D ResNet-50",
+      "version": "v1.0.0",
+      "stage": "NOT_TRAINED",
+      "architecture": "3D ResNet-50 Bottleneck + MC Dropout (T=30)",
+      "input_dimension": "(1, 64, 64, 64)",
+      "metrics": {
+        "auc_roc": 0.0,
+        "sensitivity": 0.0,
+        "specificity": 0.0,
+        "ece": 0.0
+      },
+      "created_at": "2026-12-11 08:55:00",
+      "checkpoint_path": null,
+      "patient_split_hash": null,
+      "notes": "No trained checkpoint present"
+    }
+  ],
+  "3D Swin Transformer": [
+    {
+      "model_name": "3D Swin Transformer",
+      "version": "v1.0.0",
+      "stage": "NOT_TRAINED",
+      "architecture": "Swin3D-Tiny (window_size=4x4x4, embed_dim=96)",
+      "input_dimension": "(1, 64, 64, 64)",
+      "metrics": {
+        "auc_roc": 0.0,
+        "sensitivity": 0.0,
+        "specificity": 0.0
+      },
+      "created_at": "2026-12-11 08:55:00",
+      "checkpoint_path": null,
+      "patient_split_hash": null,
+      "notes": "No trained checkpoint present"
+    }
+  ],
+  "3D DenseNet-121": [
+    {
+      "model_name": "3D DenseNet-121",
+      "version": "v1.0.0",
+      "stage": "NOT_TRAINED",
+      "architecture": "3D DenseNet-121 (growth_rate=32, 4 dense blocks)",
+      "input_dimension": "(1, 64, 64, 64)",
+      "metrics": {
+        "auc_roc": 0.0,
+        "sensitivity": 0.0,
+        "specificity": 0.0
+      },
+      "created_at": "2026-12-11 08:55:00",
+      "checkpoint_path": null,
+      "patient_split_hash": null,
+      "notes": "No trained checkpoint present"
+    }
+  ],
+  "Radiomics XGBoost": [
+    {
+      "model_name": "Radiomics XGBoost",
+      "version": "v1.0.0",
+      "stage": "NOT_TRAINED",
+      "architecture": "XGBoost (107 IBSI features + SHAP tree explainer)",
+      "input_dimension": "(107,)",
+      "metrics": {
+        "auc_roc": 0.0,
+        "f1_score": 0.0
+      },
+      "created_at": "2026-12-11 08:55:00",
+      "checkpoint_path": null,
+      "patient_split_hash": null,
+      "notes": "No trained checkpoint present"
+    }
+  ],
+  "Hybrid CNN-ViT (Phase 4)": [
+    {
+      "model_name": "Hybrid CNN-ViT (Phase 4)",
+      "version": "v1.0.0",
+      "stage": "NOT_TRAINED",
+      "architecture": "ResNet50 stem + ViT-B/16 gated cross-attention fusion",
+      "input_dimension": "(3, 224, 224)",
+      "metrics": {
+        "auc_roc": 0.0,
+        "accuracy": 0.0,
+        "f1_score": 0.0
+      },
+      "created_at": "2026-12-11 08:55:00",
+      "checkpoint_path": null,
+      "patient_split_hash": null,
+      "notes": "No trained checkpoint present"
+    }
+  ]
+}

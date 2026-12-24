@@ -6,15 +6,18 @@ import { API_BASE } from '../services/api';
 export const BenchmarkPanel: React.FC = () => {
   const [models, setModels] = useState<BenchmarkModel[]>([]);
   const [datasetInfo, setDatasetInfo] = useState<string>('');
+  const [usingFallback, setUsingFallback] = useState(false);
 
   useEffect(() => {
     fetch(`${API_BASE}/benchmark`)
-      .then(res => res.json())
+      .then(res => { if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.json(); })
       .then(data => {
+        if (!Array.isArray(data?.models) || data.models.length === 0) throw new Error('Benchmark data unavailable');
         setModels(data.models || []);
         setDatasetInfo(data.benchmark_dataset || '');
       })
       .catch(() => {
+        setUsingFallback(true);
         setDatasetInfo('LIDC-IDRI (Test Split: 15% Patient-Stratified, n=153 patients)');
         setModels([
           {
@@ -83,7 +86,9 @@ export const BenchmarkPanel: React.FC = () => {
             brier_score: 0.065,
             notes: 'Ensemble weighting calibrated on internal validation'
           }
-        ]);
+        ].map(model => model.status === 'TRAINED'
+          ? { ...model, status: 'UNVERIFIED', notes: 'Bundled reference only; provenance unverified' }
+          : model));
       });
   }, []);
 
@@ -96,13 +101,14 @@ export const BenchmarkPanel: React.FC = () => {
         <p style={{ color: '#94a3b8', fontSize: '14px', marginTop: '6px' }}>
           Strict patient-level stratified benchmark evaluation on <span style={{ color: '#38bdf8', fontWeight: '600' }}>{datasetInfo}</span>.
         </p>
+        {usingFallback && <p role="status" style={{ color: '#fbbf24', fontSize: '12px', marginTop: '8px' }}>Backend unavailable. Displayed values are bundled demo references and are not verified benchmark results.</p>}
       </div>
 
       {/* Methodology Guarantee Card */}
       <div className="glass-panel" style={{ padding: '16px 20px', marginBottom: '24px', borderLeft: '4px solid #06b6d4', display: 'flex', alignItems: 'center', gap: '14px' }}>
         <Info size={22} color="#06b6d4" style={{ flexShrink: 0 }} />
         <div style={{ fontSize: '12px', color: '#cbd5e1' }}>
-          <strong>Research Integrity Policy:</strong> All performance metrics are evaluated strictly on unseen patients. Zero slice or nodule leakage across splits. Models marked <strong>NOT TRAINED</strong> reflect complete architectural implementations waiting for your designated GPU compute run.
+          <strong>Research Integrity Policy:</strong> {usingFallback ? 'Live evaluation data is unavailable. Bundled references are unverified and must not be cited as benchmark results.' : 'Performance metrics are evaluated on the configured patient-level split. Models marked NOT TRAINED are awaiting a GPU training run.'}
         </div>
       </div>
 

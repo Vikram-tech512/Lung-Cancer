@@ -4,12 +4,17 @@ import { API_BASE } from '../services/api';
 
 export const ExperimentsPanel: React.FC = () => {
   const [runs, setRuns] = useState<any[]>([]);
+  const [usingFallback, setUsingFallback] = useState(false);
 
   useEffect(() => {
     fetch(`${API_BASE}/experiments`)
-      .then(res => res.json())
-      .then(data => setRuns(data.runs || []))
+      .then(res => { if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.json(); })
+      .then(data => {
+        if (!Array.isArray(data?.runs) || data.runs.length === 0) throw new Error('Experiment data unavailable');
+        setRuns(data.runs);
+      })
       .catch(() => {
+        setUsingFallback(true);
         setRuns([
           {
             run_id: 'run_1727011200_resnet3d',
@@ -51,6 +56,7 @@ export const ExperimentsPanel: React.FC = () => {
         <p style={{ color: '#94a3b8', fontSize: '14px', marginTop: '6px' }}>
           Lineage auditing, patient split cryptographic hashes, and tracked hyperparameter runs.
         </p>
+        {usingFallback && <p role="status" style={{ color: '#fbbf24', fontSize: '12px', marginTop: '8px' }}>Backend unavailable. These are bundled demo runs; their metrics and completion status are not verified.</p>}
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -72,7 +78,7 @@ export const ExperimentsPanel: React.FC = () => {
 
               <div style={{ textAlign: 'right' }}>
                 <span style={{ fontSize: '11px', color: '#34d399', background: 'rgba(16, 185, 129, 0.15)', padding: '3px 8px', borderRadius: '4px', fontWeight: '700' }}>
-                  FINISHED (COMPLETED)
+                  {usingFallback ? 'DEMO DATA' : 'FINISHED (COMPLETED)'}
                 </span>
               </div>
             </div>

@@ -20,7 +20,7 @@ export const CTViewerPanel: React.FC<CTViewerPanelProps> = ({ studyId, onInspect
 
   useEffect(() => {
     fetch(`${API_BASE}/nodules/${studyId}`)
-      .then(res => res.json())
+      .then(res => { if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.json(); })
       .then(data => {
         if (data.nodules && data.nodules.length > 0) {
           setNodules(data.nodules);

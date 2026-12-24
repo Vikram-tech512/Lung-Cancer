@@ -6,8 +6,8 @@
  */
 
 /**
- * In production (S3 + CloudFront), VITE_API_BASE_URL is injected at build time
- * by the GitHub Actions workflow and points to the EC2 public IP/domain.
+ * In production, requests use the same-origin Cloudflare Worker API proxy.
+ * Set VITE_API_BASE_URL only when intentionally connecting to another API origin.
  * In local dev, falls back to relative '/api/v2' (proxied by Vite to localhost:8000).
  */
 export const API_BASE = import.meta.env.VITE_API_BASE_URL
