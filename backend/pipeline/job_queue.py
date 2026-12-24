@@ -305,13 +305,12 @@ class JobQueueManager:
         # Run heuristic multi-scale DoG candidate detector
         from backend.pipeline.stages.detection import DetectionStage
         cand_pool_max = 800 if job.mode == "full" else 100
-        detector = DetectionStage(max_candidates=cand_pool_max)
-        detected_cands = detector.detect_candidates(
-            volume=raw_vol,
-            raw_volume=raw_vol,
-            spacing=tuple(volume_obj.spacing_mm),
-            lung_mask=lung_mask,
-        )
+        detector = DetectionStage(checkpoint_dir=Path("checkpoints_3d"))
+        detected_cands = detector._heuristic_fallback(raw_vol, tuple(volume_obj.spacing_mm))
+        detected_cands = detected_cands[:cand_pool_max]
+        for dc in detected_cands:
+            bbox = dc["bbox_zyx"]
+            dc["centroid_zyx"] = [(float(bbox[i]) + float(bbox[i + 3])) / 2.0 for i in range(3)]
 
         for idx, dc in enumerate(detected_cands):
             cz, cy, cx = dc["centroid_zyx"]
